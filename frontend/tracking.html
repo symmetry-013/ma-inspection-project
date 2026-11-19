@@ -64,6 +64,7 @@
             transition: all 0.1s ease;
         }
         .btn-puffy-orange:active:not(:disabled) { transform: translateY(6px); box-shadow: 0 0px 0 #c2410c; }
+        .btn-puffy-orange:disabled { background-color: #94a3b8; box-shadow: 0 6px 0 #64748b; cursor: not-allowed; opacity: 0.7; }
 
         .progress-card {
             background: #ffffff;
@@ -95,7 +96,7 @@
                         ติดตามสถานะ <span class="text-orange-500">ความคืบหน้าการตรวจงาน</span>
                     </h1>
                     <p class="text-[11px] md:text-xs font-bold text-slate-400">
-                        ตรวจสอบสถิติการปฏิบัติงานเทียบกับรายชื่อสถานีมาตรฐานจาก constants.js
+                        ตรวจสอบสถิติการปฏิบัติงานเทียบกับรายชื่อสถานี
                     </p>
                 </div>
             </div>
@@ -323,7 +324,7 @@
                 grandChecked += checkedInBasin;
 
                 basinProgressArray.push({
-                    basinName,
+                    basinName: bName,
                     total: totalInBasin,
                     checked: checkedInBasin,
                     percent: totalInBasin > 0 ? Math.round((checkedInBasin / totalInBasin) * 100) : 0,
@@ -338,10 +339,6 @@
             document.getElementById('statPendingStations').textContent = `${grandPending} สถานี`;
 
             renderBasinProgressCards(basinProgressArray);
-        }
-
-        function renderProgressCards(array) {
-            renderBasinProgressCards(array);
         }
 
         function renderBasinProgressCards(array) {

@@ -133,7 +133,7 @@
                     </select>
                 </div>
                 <div>
-                    <label class="text-xs font-bold text-slate-500 block mb-1.5 uppercase">เลือกสถานี (จาก constants.js)</label>
+                    <label class="text-xs font-bold text-slate-500 block mb-1.5 uppercase">เลือกสถานี</label>
                     <select id="filterStation" onchange="onStationChange()" class="w-full p-3 text-sm rounded-xl puffy-input">
                         <option value="all">-- ทุกสถานี --</option>
                     </select>
@@ -396,12 +396,15 @@
                         if (st === 'ใช้งานได้') { working++; totalWorking++; }
                         else if (st === 'ชำรุด') { broken++; totalBroken++; }
 
+                        const installDate = (item.install_date && String(item.install_date).trim() !== '') ? item.install_date : '-';
+
                         itemsHtml += `
                             <tr class="border-b border-slate-100 table-row-hover text-[11px] md:text-xs">
                                 <td class="p-2 md:p-3 text-center text-slate-400 font-bold">${i + 1}</td>
                                 <td class="p-2 md:p-3 font-bold text-slate-800">${safeEscape(item.category)}</td>
                                 <td class="p-2 md:p-3 text-slate-600">${safeEscape(item.brand)}<br><span class="text-[10px] text-slate-400">${safeEscape(item.model)}</span></td>
                                 <td class="p-2 md:p-3 font-mono text-sky-600">${safeEscape(item.serial_number)}</td>
+                                <td class="p-2 md:p-3 text-center whitespace-nowrap font-semibold text-amber-700">${safeEscape(installDate)}</td>
                                 <td class="p-2 md:p-3 text-center">${getStatusBadge(st)}</td>
                                 <td class="p-2 md:p-3 text-rose-600 font-semibold text-[10px]">${safeEscape(item.inspected_remark || '-')}</td>
                             </tr>
@@ -448,12 +451,13 @@
                                     <th class="p-3 font-bold">ประเภทอุปกรณ์</th>
                                     <th class="p-3 font-bold">ยี่ห้อ / รุ่น</th>
                                     <th class="p-3 font-bold">S/N</th>
+                                    <th class="p-3 font-bold text-center">วันติดตั้ง</th>
                                     <th class="p-3 font-bold text-center">สถานะ</th>
-                                    <th class="p-3 font-bold w-1/4">หมายเหตุ</th>
+                                    <th class="p-3 font-bold w-1/5">หมายเหตุ</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                ${itemsHtml || '<tr><td colspan="6" class="p-4 text-center text-xs text-slate-400">ไม่มีข้อมูลอุปกรณ์</td></tr>'}
+                                ${itemsHtml || '<tr><td colspan="7" class="p-4 text-center text-xs text-slate-400">ไม่มีข้อมูลอุปกรณ์</td></tr>'}
                             </tbody>
                         </table>
                     </div>
