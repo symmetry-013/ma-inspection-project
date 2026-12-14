@@ -310,7 +310,7 @@
             const batteryOk = !isBroken('b2');
 
             const infoOk = !(item.has_wrong_info === true || mamItems.some(it => String(it.inspected_status || '').trim() === 'แก้ไขข้อมูล' || it.is_wrong_info === true));
-            const noMissingOk = !(item.has_missing_equip === true || mamItems.some(it => ['หายไป', 'สูญหาย'].includes(String(it.inspected_status || '').trim())));
+            const noMissingOk = !(item.has_missing_equip === true || mamItems.some(it => it && (it.is_added_missing === true || ['หายไป', 'สูญหาย'].includes(String(it.inspected_status || '').trim()))));
             const extraEvals = Array.isArray(item.extra_evaluations) ? item.extra_evaluations : (Array.isArray(item.tor_evaluations) ? item.tor_evaluations.filter(e => e.task_type === 'extra') : []);
             const extraOk = item.extra_tasks_ok !== undefined ? Boolean(item.extra_tasks_ok) : !extraEvals.some(ev => isBrokenValue(ev.result));
 

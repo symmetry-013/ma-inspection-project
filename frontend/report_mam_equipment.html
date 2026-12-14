@@ -435,22 +435,33 @@
                 if (Array.isArray(report.items)) {
                     report.items.forEach((item, i) => {
                         const st = normalizeEquipStatus(item.inspected_status || item.mam_status);
+                        const isAdded = item.is_added_missing === true;
                         if (st === 'ปกติ') { working++; totalWorking++; }
                         else if (st === 'ขัดข้อง') { broken++; totalBroken++; }
                         else if (st === 'แก้ไขข้อมูล') { editInfo++; totalEditInfo++; }
-                        else if (st === 'หายไป') { missing++; totalMissing++; missingItemsList.push(item); }
+                        else if (st === 'หายไป') { missing++; totalMissing++; }
+
+                        if (st === 'หายไป' || isAdded) {
+                            missingItemsList.push(item);
+                        }
 
                         const installDate = (item.install_date && String(item.install_date).trim() !== '') ? item.install_date : '-';
                         let remarkDisplay = item.inspected_remark || '-';
                         if (st === 'แก้ไขข้อมูล') {
                             const corr = [item.corrected_brand, item.corrected_model, item.corrected_sn ? `S/N:${item.corrected_sn}` : ''].filter(Boolean).join(' / ');
                             if (corr) remarkDisplay = `ข้อมูลถูก: ${corr}${item.inspected_remark ? ' — ' + item.inspected_remark : ''}`;
+                        } else if (isAdded && item.location_point) {
+                            remarkDisplay = `GPS: ${item.location_point}${item.inspected_remark ? ' | ' + item.inspected_remark : ''}`;
                         }
 
+                        const addedTag = isAdded
+                            ? '<span class="inline-block ml-1 bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded text-[9px] font-bold">เพิ่มใหม่</span>'
+                            : '';
+
                         itemsHtml += `
-                            <tr class="border-b border-slate-100 table-row-hover text-[11px] md:text-xs">
+                            <tr class="border-b border-slate-100 table-row-hover text-[11px] md:text-xs ${isAdded ? 'bg-rose-50/40' : ''}">
                                 <td class="p-2 md:p-3 text-center text-slate-400 font-bold">${i + 1}</td>
-                                <td class="p-2 md:p-3 font-bold text-slate-800">${safeEscape(item.category)}</td>
+                                <td class="p-2 md:p-3 font-bold text-slate-800">${safeEscape(item.category)}${addedTag}</td>
                                 <td class="p-2 md:p-3 text-slate-600">${safeEscape(item.brand)}<br><span class="text-[10px] text-slate-400">${safeEscape(item.model)}</span></td>
                                 <td class="p-2 md:p-3 font-mono text-sky-600">${safeEscape(item.serial_number)}</td>
                                 <td class="p-2 md:p-3 text-center whitespace-nowrap font-semibold text-amber-700">${safeEscape(installDate)}</td>
@@ -461,24 +472,62 @@
                     });
                 }
 
+                const photoSlotLabels = [
+                    'รูปที่ 1: ภาพรวมอุปกรณ์',
+                    'รูปที่ 2: ภาพถ่ายยี่ห้อ/รุ่น',
+                    'รูปที่ 3: รหัสอุปกรณ์ (S/N)'
+                ];
+
                 let missingGalleryHtml = '';
                 if (missingItemsList.length > 0) {
                     missingGalleryHtml = `
                     <div class="p-4 bg-red-50/60 border-t-2 border-red-200 space-y-3">
                         <h4 class="text-xs font-extrabold text-red-700 flex items-center gap-1.5">
-                            <i class="ph-fill ph-warning-octagon text-base"></i> รายการอุปกรณ์ที่หายไปและหลักฐานภาพถ่าย (${missingItemsList.length} รายการ)
+                            <i class="ph-fill ph-warning-octagon text-base"></i> รายการอุปกรณ์ที่หายไป / เพิ่มเติมไม่พบใน MAM และหลักฐานภาพถ่าย (${missingItemsList.length} รายการ)
                         </h4>
                         ${missingItemsList.map(m => {
-                            const mPhotos = Array.isArray(m.missing_photos) ? m.missing_photos.slice(0, 3) : [];
+                            const rawPhotos = Array.isArray(m.missing_photos) ? m.missing_photos : [];
+                            const findSlot = (slotIdx) => {
+                                const bySlot = rawPhotos.find(ph => ph && ph.slot === slotIdx);
+                                if (bySlot) return bySlot;
+                                const byIdx = rawPhotos[slotIdx];
+                                return (byIdx && typeof byIdx === 'object') ? byIdx : null;
+                            };
+                            const mSt = normalizeEquipStatus(m.inspected_status || m.mam_status || 'หายไป');
                             return `
-                            <div class="bg-white p-3 rounded-xl border border-red-200">
-                                <div class="text-xs font-extrabold text-slate-800 mb-2">
-                                    ${safeEscape(m.category)} — ${safeEscape(m.brand)} / ${safeEscape(m.model)} <span class="text-sky-600 font-mono">(S/N: ${safeEscape(m.serial_number)})</span>
+                            <div class="bg-white p-3 rounded-xl border border-red-200 space-y-2">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="text-xs font-extrabold text-slate-800">
+                                        ${safeEscape(m.category)}
+                                        ${m.is_added_missing ? '<span class="ml-1 bg-rose-600 text-white px-1.5 py-0.5 rounded text-[9px]">เพิ่มใหม่ไม่พบใน MAM</span>' : ''}
+                                        — ${safeEscape(m.brand || '-')} / ${safeEscape(m.model || '-')}
+                                        <span class="text-sky-600 font-mono">(S/N: ${safeEscape(m.serial_number || '-')})</span>
+                                    </div>
+                                    <div>${getStatusBadge(mSt)}</div>
                                 </div>
-                                ${mPhotos.length > 0 ? `
-                                <div class="grid grid-cols-3 gap-2">
-                                    ${mPhotos.map(ph => `<img src="${safeEscape(resolvePhotoUrl(ph.thumbnailUrl || ph.webViewLink || ph.url))}" class="w-full h-24 object-cover rounded-lg border border-slate-200" onerror="this.style.display='none'">`).join('')}
-                                </div>` : `<span class="text-[11px] text-slate-400">ไม่มีภาพถ่ายประกอบ</span>`}
+                                <div class="text-[11px] text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+                                    <span><b>จุดติดตั้ง (GPS):</b> ${safeEscape(m.location_point || '-')}</span>
+                                    <span><b>วันติดตั้ง:</b> ${safeEscape(m.install_date || '-')}</span>
+                                    ${m.inspected_remark ? `<span><b>หมายเหตุ:</b> ${safeEscape(m.inspected_remark)}</span>` : ''}
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                                    ${[0, 1, 2].map(slotIdx => {
+                                        const ph = findSlot(slotIdx);
+                                        const imgUrl = ph ? resolvePhotoUrl(ph.thumbnailUrl || ph.webViewLink || ph.url || (ph.fileId ? '/api/images/' + ph.fileId : '')) : '';
+                                        const openUrl = ph ? (ph.webViewLink || imgUrl) : '';
+                                        return `
+                                        <div class="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
+                                            <div class="px-2 py-1 text-[10px] font-bold text-slate-700 bg-slate-100 border-b border-slate-200 text-center">
+                                                ${photoSlotLabels[slotIdx]}
+                                            </div>
+                                            ${imgUrl ? `
+                                            <a href="${safeEscape(openUrl)}" target="_blank" rel="noopener" class="block">
+                                                <img src="${safeEscape(imgUrl)}" class="w-full h-28 object-cover hover:opacity-90 transition" onerror="this.parentElement.innerHTML='<div class=\\'h-28 flex items-center justify-center text-[10px] text-slate-400\\'>โหลดรูปไม่ได้</div>'">
+                                            </a>` : `
+                                            <div class="h-28 flex items-center justify-center text-[10px] text-slate-400">ไม่มีรูปภาพ</div>`}
+                                        </div>`;
+                                    }).join('')}
+                                </div>
                             </div>`;
                         }).join('')}
                     </div>`;

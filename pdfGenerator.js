@@ -190,8 +190,8 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
     });
     const infoOk = !hasWrongInfo;
 
-    // 15. อุปกรณ์ที่หายไป (true = ครบ, false = มีอุปกรณ์หาย)
-    const missingItems = mamItems.filter(it => normalizeEquipStatus(it.inspected_status || it.mam_status) === 'หายไป');
+    // 15. อุปกรณ์ที่หายไป (true = ครบ, false = มีอุปกรณ์หาย หรือมีการเพิ่มอุปกรณ์ไม่พบใน MAM)
+    const missingItems = mamItems.filter(it => it && (it.is_added_missing === true || normalizeEquipStatus(it.inspected_status || it.mam_status) === 'หายไป'));
     const hasMissing = item.has_missing_equip === true || missingItems.length > 0;
     const noMissingOk = !hasMissing;
 
@@ -1145,20 +1145,29 @@ async function generateInspectionPDF(
             });
 
             // ------------------------------------------------------------------------
-            // หน้า 7 (ต่อสถานี): อุปกรณ์ที่หายไป + รูปภาพประกอบ 3 รูปต่อรายการ (ตรงตามตัวอย่างหน้า 7)
+            // หน้า 7 (ต่อสถานี): อุปกรณ์ที่หายไป / ไม่พบใน MAM + รูปภาพประกอบ 3 ช่องต่อรายการ
             // ------------------------------------------------------------------------
             const missingList = matrix.missingItems || [];
             if (missingList.length > 0) {
                 doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
-                let misY = 28;
+                let misY = 24;
 
-                doc.font('ThaiBold').fontSize(15).fillColor('#dc2626');
-                doc.text(safeText(`อุปกรณ์ที่หายไป — สถานี ${stCode} (${stName})`), 30, misY);
-                misY += 28;
+                doc.font('ThaiBold').fontSize(14).fillColor('#dc2626');
+                doc.text(safeText('อุปกรณ์ที่หายไป / รายการอุปกรณ์เพิ่มเติมไม่พบในระบบ MAM'), 30, misY, { width: 535, lineBreak: false });
+                misY += 20;
+                doc.font('ThaiRegular').fontSize(9).fillColor('#475569');
+                doc.text(safeText(`สถานี ${stCode} — ${stName}  |  กลุ่มลุ่มน้ำ: ${stBasin}  |  งวดงาน: ${item.saya || `งวดที่${itemPNum}`}`), 30, misY, { width: 535, lineBreak: false });
+                misY += 18;
+
+                const photoSlotTitles = [
+                    'รูปที่ 1: ภาพรวมอุปกรณ์',
+                    'รูปที่ 2: ภาพถ่ายยี่ห้อ/รุ่น',
+                    'รูปที่ 3: รหัสอุปกรณ์ (S/N)'
+                ];
 
                 for (let mIdx = 0; mIdx < missingList.length; mIdx++) {
                     const mItem = missingList[mIdx];
-                    if (misY + 185 > 800) {
+                    if (misY + 205 > 795) {
                         doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
                         misY = 30;
                     }
@@ -1171,36 +1180,67 @@ async function generateInspectionPDF(
                         if (idx > 0) doc.moveTo(x, misY).lineTo(x, misY + 18).stroke('#cbd5e1');
                     });
 
-                    doc.font('ThaiBold').fontSize(7.2).fillColor('#0f172a');
+                    const normSt = normalizeEquipStatus(mItem.inspected_status || mItem.mam_status || 'หายไป');
+                    const stColor = normSt === 'ปกติ' ? '#15803d' : (normSt === 'แก้ไขข้อมูล' ? '#d97706' : '#dc2626');
+                    const catLabel = `${mItem.category || '-'}${mItem.is_added_missing ? ' [เพิ่มใหม่]' : ''}`;
+
+                    doc.font('ThaiBold').fontSize(7).fillColor('#0f172a');
                     doc.text(safeText(`${mIdx + 1}`), hX[0], misY + 4, { width: hWidths[0], align: 'center', lineBreak: false });
-                    doc.text(safeText(String(mItem.category || '-').substring(0, 26)), hX[1] + 4, misY + 4, { width: hWidths[1] - 6, align: 'left', lineBreak: false });
+                    doc.text(safeText(String(catLabel).substring(0, 28)), hX[1] + 4, misY + 4, { width: hWidths[1] - 6, align: 'left', lineBreak: false });
 
                     doc.font('ThaiRegular').fontSize(6.8).fillColor('#1e293b');
                     doc.text(safeText(String(mItem.brand || '-').substring(0, 14)), hX[2] + 2, misY + 4, { width: hWidths[2] - 4, align: 'center', lineBreak: false });
                     doc.text(safeText(String(mItem.model || '-').substring(0, 15)), hX[3] + 2, misY + 4, { width: hWidths[3] - 4, align: 'center', lineBreak: false });
                     doc.text(safeText(String(mItem.serial_number || '-').substring(0, 16)), hX[4] + 2, misY + 4, { width: hWidths[4] - 4, align: 'center', lineBreak: false });
 
-                    doc.font('ThaiBold').fontSize(7).fillColor('#dc2626');
-                    doc.text(safeText('หายไป'), hX[5] + 1, misY + 4, { width: hWidths[5] - 2, align: 'center', lineBreak: false });
+                    doc.font('ThaiBold').fontSize(7).fillColor(stColor);
+                    doc.text(safeText(normSt), hX[5] + 1, misY + 4, { width: hWidths[5] - 2, align: 'center', lineBreak: false });
 
-                    const mRemark = mItem.inspected_remark || (equipDoc ? getShortThaiDate(equipDoc.timestamp) : '-');
-                    doc.font('ThaiRegular').fontSize(6.5).fillColor('#334155');
-                    doc.text(safeText(String(mRemark).substring(0, 18)), hX[6] + 2, misY + 4, { width: hWidths[6] - 4, align: 'center', lineBreak: false });
+                    const mRemarkCell = mItem.install_date && mItem.install_date !== '-'
+                        ? mItem.install_date
+                        : (mItem.inspected_remark || (equipDoc ? getShortThaiDate(equipDoc.timestamp) : '-'));
+                    doc.font('ThaiRegular').fontSize(6.4).fillColor('#334155');
+                    doc.text(safeText(String(mRemarkCell).substring(0, 18)), hX[6] + 2, misY + 4, { width: hWidths[6] - 4, align: 'center', lineBreak: false });
 
-                    misY += 26;
+                    misY += 18;
 
-                    // กล่องรูปภาพประกอบ 3 รูปต่อรายการ (ตามตัวอย่างหน้า 7)
-                    const mPhotos = Array.isArray(mItem.missing_photos) ? mItem.missing_photos.slice(0, 3) : [];
+                    // แถบรายละเอียดเพิ่มเติม: จุดติดตั้ง (GPS) / วันติดตั้ง / หมายเหตุ
+                    doc.rect(hStartX, misY, hTotalW, 16).fillAndStroke('#fff7ed', '#cbd5e1');
+                    const gpsStr = (mItem.location_point && String(mItem.location_point).trim() !== '') ? mItem.location_point : '-';
+                    const instStr = (mItem.install_date && String(mItem.install_date).trim() !== '') ? mItem.install_date : '-';
+                    const remStr = (mItem.inspected_remark && String(mItem.inspected_remark).trim() !== '') ? mItem.inspected_remark : '-';
+                    doc.font('ThaiRegular').fontSize(7).fillColor('#334155');
+                    doc.text(
+                        safeText(`จุดติดตั้ง (GPS): ${String(gpsStr).substring(0, 32)}   |   วันติดตั้ง: ${String(instStr).substring(0, 22)}   |   หมายเหตุ: ${String(remStr).substring(0, 48)}`),
+                        hStartX + 6, misY + 3.5, { width: hTotalW - 12, lineBreak: false }
+                    );
+                    misY += 22;
+
+                    // กล่องรูปภาพประกอบ 3 ช่องต่อรายการ (ภาพรวม / ยี่ห้อ-รุ่น / S/N)
+                    const rawPhotos = Array.isArray(mItem.missing_photos) ? mItem.missing_photos : [];
+                    const findSlotPhoto = (slotIdx) => {
+                        const bySlot = rawPhotos.find(ph => ph && ph.slot === slotIdx);
+                        if (bySlot) return bySlot;
+                        const byIndex = rawPhotos[slotIdx];
+                        return (byIndex && typeof byIndex === 'object') ? byIndex : null;
+                    };
+
                     const mpW = 170;
-                    const mpH = 112;
+                    const capH = 15;
+                    const mpH = 104;
                     for (let p = 0; p < 3; p++) {
                         const px = 30 + p * (mpW + 12.5);
-                        doc.rect(px, misY, mpW, mpH).fillAndStroke('#f8fafc', '#94a3b8');
-                        const ph = mPhotos[p];
-                        const phUrl = ph ? (ph.thumbnailUrl || ph.webViewLink || ph.url || '') : '';
-                        await renderImageBox(phUrl, px, misY, mpW, mpH, `รูปประกอบที่ ${p + 1}`);
+                        doc.rect(px, misY, mpW, capH).fillAndStroke('#f1f5f9', '#94a3b8');
+                        doc.font('ThaiBold').fontSize(7.2).fillColor('#1e293b');
+                        doc.text(safeText(photoSlotTitles[p]), px + 2, misY + 3, { width: mpW - 4, align: 'center', lineBreak: false });
+
+                        const imgY = misY + capH;
+                        doc.rect(px, imgY, mpW, mpH).fillAndStroke('#f8fafc', '#94a3b8');
+                        const ph = findSlotPhoto(p);
+                        const phUrl = ph ? (ph.thumbnailUrl || ph.webViewLink || ph.url || (ph.fileId ? `/api/images/${ph.fileId}` : '')) : '';
+                        await renderImageBox(phUrl, px, imgY, mpW, mpH, '[ไม่มีรูปภาพ]');
                     }
-                    misY += mpH + 22;
+                    misY += capH + mpH + 18;
                 }
             }
         }

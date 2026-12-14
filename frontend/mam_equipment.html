@@ -194,6 +194,25 @@
                 </div>
             </div>
 
+            <!-- ปุ่มเพิ่มอุปกรณ์ที่หายไป / ไม่พบในฐานข้อมูล MAM (แสดงล่างสุดหลังดึงข้อมูล MAM) -->
+            <div id="addMissingSection" class="hidden mt-5 pt-5 border-t-2 border-dashed border-rose-200">
+                <div class="p-4 rounded-2xl bg-rose-50/60 border-2 border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-xs md:text-sm font-extrabold text-rose-800 flex items-center gap-1.5">
+                            <i class="ph-fill ph-plus-circle text-rose-500 text-lg"></i>
+                            ไม่พบอุปกรณ์บางรายการในระบบ MAM หรือต้องการเพิ่มอุปกรณ์ที่หายไป?
+                        </h3>
+                        <p class="text-[11px] font-semibold text-rose-600 mt-0.5">
+                            เพิ่มรายการพร้อมกรอกยี่ห้อ รุ่น S/N พิกัด GPS และแนบภาพถ่าย 3 รูป (ภาพรวม / ยี่ห้อ-รุ่น / S/N) เพื่อแจ้งผู้รับจ้างในรายงาน PDF
+                        </p>
+                    </div>
+                    <button type="button" onclick="addMissingEquipmentItem()"
+                            class="shrink-0 px-4 py-3 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-extrabold text-xs md:text-sm flex items-center justify-center gap-1.5 shadow-md active:translate-y-0.5 transition-all">
+                        <i class="ph-bold ph-plus text-base"></i> เพิ่มอุปกรณ์ที่หายไป
+                    </button>
+                </div>
+            </div>
+
             <!-- หมายเหตุรวมประจำสถานี -->
             <div id="inspectorNoteSection" class="hidden mt-6 pt-5 border-t-2 border-slate-100">
                 <label class="text-xs font-extrabold text-slate-600 block mb-2">
@@ -225,7 +244,63 @@
 
         let currentEquipmentItems = [];
         let currentStationMap = {};
-        let pendingMissingFilesMap = {}; // { [itemIndex]: File[] (max 3) }
+        let pendingSlotFilesMap = {}; // { [itemIndex]: [File|null, File|null, File|null] }
+        let mamCategoriesList = [
+            'Battery', 'Data Logger', 'Edge/GPRS Modem', 'Monitor', 'PowerSupply',
+            'RTU AI MODULE', 'RTU CPU MODULE', 'RTU DI MODULE', 'RTU DO MODULE',
+            'RTU GPRS MODULE', 'RTU I/O MODULE', 'RTU POWER MODULE', 'Radio',
+            'Solar Charger', 'Solar cell', 'Surge Protection', 'Switch Hub', 'UPS',
+            'กล้อง CCTV', 'ซิมการ์ด', 'ตู้เหล็กกันน้ำ', 'ท่อลม', 'มิเตอร์ไฟฟ้า', 'สลิง',
+            'หัว Chamber', 'เครื่องวัดคุณภาพน้ำ', 'เครื่องวัดปริมาณน้ำ', 'เครื่องวัดปริมาณน้ำฝน',
+            'เครื่องวัดระดับน้ำ', 'เครื่องวัดระยะยกบาน', 'เสาวัดระดับน้ำ', 'แผ่นวัดระดับน้ำ'
+        ];
+        let currentGpsText = '';
+        let hasFetchedStation = false;
+
+        const PHOTO_SLOTS = [
+            { slot: 0, title: 'รูปที่ 1: ภาพรวมอุปกรณ์', icon: 'ph-image' },
+            { slot: 1, title: 'รูปที่ 2: ภาพถ่ายยี่ห้อ/รุ่น', icon: 'ph-tag' },
+            { slot: 2, title: 'รูปที่ 3: รหัสอุปกรณ์ (S/N)', icon: 'ph-barcode' }
+        ];
+
+        function formatRealDateTime() {
+            const d = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+        }
+
+        function fetchCurrentGps(targetItemIdx = null) {
+            if (!navigator.geolocation) {
+                if (targetItemIdx !== null) alert('อุปกรณ์นี้ไม่รองรับการดึงพิกัด GPS อัตโนมัติ กรุณากรอกพิกัดเอง');
+                return;
+            }
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    const coordStr = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
+                    currentGpsText = coordStr;
+                    if (targetItemIdx !== null && currentEquipmentItems[targetItemIdx]) {
+                        currentEquipmentItems[targetItemIdx].location_point = coordStr;
+                        renderEquipmentCards();
+                    }
+                },
+                () => {
+                    if (targetItemIdx !== null) alert('ไม่สามารถดึงพิกัด GPS ได้ กรุณาเปิด Location หรือกรอกจุดติดตั้งด้วยตนเอง');
+                },
+                { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+            );
+        }
+
+        async function loadMamCategories() {
+            try {
+                const res = await fetch(`${API_BASE}/api/mam/categories`, { headers: { 'Accept': 'application/json' } });
+                if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+                    const data = await res.json();
+                    if (data.success && Array.isArray(data.categories) && data.categories.length > 0) {
+                        mamCategoriesList = data.categories;
+                    }
+                }
+            } catch (e) {}
+        }
 
         const safeEscape = (str) => {
             if (typeof escapeHtml === 'function') return escapeHtml(str);
@@ -279,6 +354,10 @@
                 basinSelect.value = basinsList[0];
                 onBasinChange();
             }
+
+            // ดึงหมวดหมู่อุปกรณ์ทั้งหมดจาก DB mam_equipment และดึงพิกัด GPS ล่วงหน้า
+            loadMamCategories();
+            fetchCurrentGps();
         };
 
         // โหลดรายชื่อสถานีจาก constants.js ทันที และดึงเพิ่มเติมจาก MAM API
@@ -377,6 +456,7 @@
             const quickBtns = document.getElementById('quickActionButtons');
             const noteSection = document.getElementById('inspectorNoteSection');
             const savedBanner = document.getElementById('savedRecordBanner');
+            const addMissingSection = document.getElementById('addMissingSection');
 
             btnFetch.disabled = true;
             btnFetch.innerHTML = '<i class="ph-bold ph-spinner animate-spin text-xl"></i> กำลังดึงข้อมูลจากระบบ MAM...';
@@ -388,7 +468,9 @@
             quickBtns.classList.add('hidden');
             noteSection.classList.add('hidden');
             savedBanner.classList.add('hidden');
+            addMissingSection.classList.add('hidden');
             btnSave.disabled = true;
+            hasFetchedStation = false;
 
             try {
                 const url = `${API_BASE}/api/mam/equipment?year=${encodeURIComponent(year)}&period=${encodeURIComponent(period)}&basin=${encodeURIComponent(basin)}&station=${encodeURIComponent(station)}`;
@@ -415,24 +497,17 @@
                     document.getElementById('stationNameDisplay').textContent = rawItems[0].station_name;
                 }
 
-                if (rawItems.length === 0) {
-                    currentEquipmentItems = [];
-                    container.innerHTML = `
-                        <div class="py-12 px-4 rounded-2xl bg-amber-50/70 border-2 border-amber-200 text-center">
-                            <div class="w-12 h-12 rounded-full bg-amber-100 text-amber-500 flex items-center justify-center mx-auto mb-3 text-2xl">
-                                <i class="ph-fill ph-warning-circle"></i>
-                            </div>
-                            <p class="font-extrabold text-amber-800 text-sm md:text-base">ไม่พบรายการอุปกรณ์ของสถานี ${safeEscape(station)} ในฐานข้อมูล</p>
-                        </div>`;
-                    return;
-                }
-
                 // ผสานข้อมูลที่เคยตรวจบันทึกไว้ (ถ้ามี)
                 const savedMap = {};
+                const savedAddedMissingItems = [];
                 if (savedRecord && Array.isArray(savedRecord.items)) {
                     savedRecord.items.forEach(it => {
-                        const key = it.equipment_id || it.id || `${it.category}_${it.serial_number}`;
-                        savedMap[key] = it;
+                        if (it.is_added_missing === true) {
+                            savedAddedMissingItems.push(it);
+                        } else {
+                            const key = it.equipment_id || it.id || `${it.category}_${it.serial_number}`;
+                            savedMap[key] = it;
+                        }
                     });
                     document.getElementById('inspectorNote').value = savedRecord.inspector_note || '';
                     savedBanner.classList.remove('hidden');
@@ -440,8 +515,19 @@
                     document.getElementById('inspectorNote').value = '';
                 }
 
-                pendingMissingFilesMap = {};
-                currentEquipmentItems = rawItems.map((item, idx) => {
+                const normalizePhotoSlots = (rawPhotos) => {
+                    const slots = [null, null, null];
+                    if (!Array.isArray(rawPhotos)) return slots;
+                    rawPhotos.forEach((ph, i) => {
+                        if (!ph) return;
+                        const s = (typeof ph.slot === 'number' && ph.slot >= 0 && ph.slot < 3) ? ph.slot : i;
+                        if (s >= 0 && s < 3) slots[s] = ph;
+                    });
+                    return slots;
+                };
+
+                pendingSlotFilesMap = {};
+                const mamMapped = rawItems.map((item, idx) => {
                     const key = item.equipment_id || item.id || `${item.category}_${item.serial_number}`;
                     const prev = savedMap[key];
                     const defaultStatus = prev
@@ -453,21 +539,36 @@
                         ...item,
                         install_date: item.install_date || (prev ? prev.install_date : '-') || '-',
                         _index: idx,
+                        is_added_missing: false,
                         inspected_status: defaultStatus,
                         inspected_remark: defaultRemark,
                         is_wrong_info: defaultStatus === 'แก้ไขข้อมูล',
                         corrected_brand: prev ? (prev.corrected_brand || '') : '',
                         corrected_model: prev ? (prev.corrected_model || '') : '',
                         corrected_sn: prev ? (prev.corrected_sn || '') : '',
-                        missing_photos: prev && Array.isArray(prev.missing_photos) ? [...prev.missing_photos] : []
+                        missing_photos: normalizePhotoSlots(prev ? prev.missing_photos : null)
                     };
                 });
 
+                const addedMapped = savedAddedMissingItems.map((it, idx) => ({
+                    ...it,
+                    _index: mamMapped.length + idx,
+                    is_added_missing: true,
+                    inspected_status: normalizeStatusValue(it.inspected_status || 'หายไป'),
+                    missing_photos: normalizePhotoSlots(it.missing_photos)
+                }));
+
+                currentEquipmentItems = [...mamMapped, ...addedMapped];
+                hasFetchedStation = true;
+
                 renderEquipmentCards();
-                quickBtns.classList.remove('hidden');
-                quickBtns.classList.add('flex');
+                if (currentEquipmentItems.length > 0) {
+                    quickBtns.classList.remove('hidden');
+                    quickBtns.classList.add('flex');
+                }
+                addMissingSection.classList.remove('hidden');
                 noteSection.classList.remove('hidden');
-                btnSave.disabled = false;
+                btnSave.disabled = (currentEquipmentItems.length === 0);
 
             } catch (error) {
                 container.innerHTML = `
@@ -484,10 +585,88 @@
             }
         }
 
+        function render3PhotoSlotsBox(idx, item) {
+            const savedSlots = Array.isArray(item.missing_photos) ? item.missing_photos : [null, null, null];
+            const pendingSlots = pendingSlotFilesMap[idx] || [null, null, null];
+
+            const slotsHtml = PHOTO_SLOTS.map(({ slot, title, icon }) => {
+                const pendingFile = pendingSlots[slot];
+                const savedPhoto = savedSlots[slot];
+
+                let previewHtml = '';
+                if (pendingFile) {
+                    const objUrl = URL.createObjectURL(pendingFile);
+                    previewHtml = `
+                    <div class="relative rounded-xl overflow-hidden border-2 border-amber-300 bg-white h-28">
+                        <img src="${objUrl}" class="w-full h-full object-cover">
+                        <span class="absolute bottom-1 left-1 bg-amber-500 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded">รออัปโหลด</span>
+                        <button type="button" onclick="clearSlotPhoto(${idx}, ${slot})" title="ลบรูป"
+                                class="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600 text-white text-xs flex items-center justify-center shadow">
+                            <i class="ph-bold ph-x"></i>
+                        </button>
+                    </div>`;
+                } else if (savedPhoto && (savedPhoto.thumbnailUrl || savedPhoto.webViewLink || savedPhoto.url)) {
+                    const imgUrl = resolvePhotoUrl(savedPhoto.thumbnailUrl || savedPhoto.webViewLink || savedPhoto.url);
+                    previewHtml = `
+                    <div class="relative rounded-xl overflow-hidden border-2 border-emerald-300 bg-white h-28">
+                        <img src="${safeEscape(imgUrl)}" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/200x140?text=Photo'">
+                        <span class="absolute bottom-1 left-1 bg-emerald-600 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded">อัปโหลดแล้ว</span>
+                        <button type="button" onclick="clearSlotPhoto(${idx}, ${slot})" title="ลบรูป"
+                                class="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600 text-white text-xs flex items-center justify-center shadow">
+                            <i class="ph-bold ph-x"></i>
+                        </button>
+                    </div>`;
+                } else {
+                    previewHtml = `
+                    <label class="cursor-pointer flex flex-col items-center justify-center h-28 rounded-xl border-2 border-dashed border-rose-300 hover:border-rose-500 bg-white hover:bg-rose-50/60 transition-all p-2 text-center">
+                        <i class="ph-bold ${icon} text-2xl text-rose-400 mb-1"></i>
+                        <span class="text-[11px] font-extrabold text-rose-600">แตะเพื่อถ่าย / เลือกรูป</span>
+                        <input type="file" accept="image/*" class="hidden" onchange="handleSlotPhotoSelect(${idx}, ${slot}, event)">
+                    </label>`;
+                }
+
+                return `
+                <div class="space-y-1.5">
+                    <span class="block text-[11px] font-extrabold text-rose-800">${safeEscape(title)}</span>
+                    ${previewHtml}
+                </div>`;
+            }).join('');
+
+            return `
+            <div class="mt-3 p-3.5 rounded-2xl bg-rose-50/70 border-2 border-rose-200 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold text-rose-700 flex items-center gap-1.5">
+                        <i class="ph-fill ph-camera text-rose-500 text-base"></i> อัปโหลดภาพถ่ายหลักฐาน 3 รูป (เก็บอัตโนมัติใน Google Drive โฟลเดอร์ equipment)
+                    </span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${slotsHtml}</div>
+            </div>`;
+        }
+
         function renderEquipmentCards() {
             const container = document.getElementById('equipmentListContainer');
-            let html = '';
+            const btnSave = document.getElementById('btnSaveCheck');
+            const quickBtns = document.getElementById('quickActionButtons');
 
+            if (currentEquipmentItems.length === 0) {
+                container.innerHTML = `
+                    <div class="py-10 px-4 rounded-2xl bg-amber-50/70 border-2 border-amber-200 text-center">
+                        <div class="w-12 h-12 rounded-full bg-amber-100 text-amber-500 flex items-center justify-center mx-auto mb-3 text-2xl">
+                            <i class="ph-fill ph-warning-circle"></i>
+                        </div>
+                        <p class="font-extrabold text-amber-800 text-sm md:text-base">ไม่พบรายการอุปกรณ์ของสถานีนี้ในฐานข้อมูล MAM</p>
+                        <p class="text-xs font-bold text-amber-600 mt-1">สามารถกดปุ่ม "เพิ่มอุปกรณ์ที่หายไป" ด้านล่างเพื่อบันทึกข้อมูลและแนบภาพถ่ายแจ้งผู้รับจ้างได้ทันที</p>
+                    </div>`;
+                btnSave.disabled = true;
+                quickBtns.classList.add('hidden');
+                return;
+            }
+
+            btnSave.disabled = false;
+            quickBtns.classList.remove('hidden');
+            quickBtns.classList.add('flex');
+
+            let html = '';
             currentEquipmentItems.forEach((item, idx) => {
                 const st = normalizeStatusValue(item.inspected_status);
                 const isNormal = st === 'ปกติ';
@@ -495,14 +674,105 @@
                 const isEditInfo = st === 'แก้ไขข้อมูล';
                 const isMissing = st === 'หายไป';
 
+                // การ์ดสำหรับ "อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM / อุปกรณ์ที่หายไป)"
+                if (item.is_added_missing === true) {
+                    const catOptions = [
+                        '<option value="">-- เลือกตัวอุปกรณ์จากฐานข้อมูล MAM --</option>',
+                        ...mamCategoriesList.map(c => `<option value="${safeEscape(c)}" ${item.category === c ? 'selected' : ''}>${safeEscape(c)}</option>`)
+                    ].join('');
+
+                    html += `
+                    <div class="equip-item-card p-4 md:p-5 border-rose-300 bg-rose-50/20">
+                        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-rose-200">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded">#${idx + 1}</span>
+                                <span class="bg-rose-100 text-rose-700 border border-rose-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg">
+                                    <i class="ph-fill ph-plus-circle"></i> อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM)
+                                </span>
+                            </div>
+                            <button type="button" onclick="removeAddedEquipmentItem(${idx})"
+                                    class="text-xs font-extrabold text-rose-600 hover:bg-rose-600 hover:text-white px-2.5 py-1 rounded-xl border border-rose-200 transition-all flex items-center gap-1">
+                                <i class="ph-bold ph-trash"></i> ลบรายการนี้
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-3">
+                            <div>
+                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">1. ตัวอุปกรณ์ (จาก DB mam_equipment) <span class="text-rose-500">*</span></label>
+                                <select onchange="updateItemField(${idx}, 'category', this.value)" class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
+                                    ${catOptions}
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">2. สถานะ <span class="text-rose-500">*</span></label>
+                                <select onchange="updateItemStatus(${idx}, this.value)" class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
+                                    <option value="หายไป" ${st === 'หายไป' ? 'selected' : ''}>หายไป (ไม่พบใน MAM / สูญหาย)</option>
+                                    <option value="ปกติ" ${st === 'ปกติ' ? 'selected' : ''}>ปกติ</option>
+                                    <option value="ขัดข้อง" ${st === 'ขัดข้อง' ? 'selected' : ''}>ขัดข้อง</option>
+                                    <option value="แก้ไขข้อมูล" ${st === 'แก้ไขข้อมูล' ? 'selected' : ''}>แก้ไขข้อมูล</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">3. ยี่ห้อ (กรอกเอง)</label>
+                                <input type="text" value="${safeEscape(item.brand || '')}"
+                                       oninput="updateItemField(${idx}, 'brand', this.value)"
+                                       placeholder="เช่น TBOX, HANWHA, KISTERS..."
+                                       class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">4. รุ่น (กรอกเอง)</label>
+                                <input type="text" value="${safeEscape(item.model || '')}"
+                                       oninput="updateItemField(${idx}, 'model', this.value)"
+                                       placeholder="เช่น MS-CPU32, QNO-6072R..."
+                                       class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">5. S/N (กรอกเอง)</label>
+                                <input type="text" value="${safeEscape(item.serial_number || '')}"
+                                       oninput="updateItemField(${idx}, 'serial_number', this.value)"
+                                       placeholder="ระบุ Serial Number..."
+                                       class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white font-mono">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">6. จุดติดตั้ง (พิกัด GPS ปัจจุบัน)</label>
+                                <div class="flex gap-1.5">
+                                    <input type="text" value="${safeEscape(item.location_point || '')}"
+                                           oninput="updateItemField(${idx}, 'location_point', this.value)"
+                                           placeholder="Lat, Lon"
+                                           class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white font-mono">
+                                    <button type="button" onclick="fetchCurrentGps(${idx})" title="ดึงพิกัด GPS ปัจจุบัน"
+                                            class="px-2.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-bold shrink-0">
+                                        <i class="ph-bold ph-crosshair text-base"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="sm:col-span-2 lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="text-[11px] font-extrabold text-slate-600 block mb-1">วัน-เวลาที่บันทึก/ติดตั้งจริง</label>
+                                    <input type="text" value="${safeEscape(item.install_date || '')}"
+                                           oninput="updateItemField(${idx}, 'install_date', this.value)"
+                                           class="w-full p-2.5 text-xs rounded-xl puffy-input bg-amber-50/70 border-amber-200 text-amber-900 font-mono">
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-extrabold text-slate-600 block mb-1">หมายเหตุแจ้งผู้รับจ้าง</label>
+                                    <input type="text" value="${safeEscape(item.inspected_remark || '')}"
+                                           oninput="updateItemRemark(${idx}, this.value)"
+                                           placeholder="เช่น พบติดตั้งหน้างานแต่ไม่มีใน MAM / อุปกรณ์สูญหาย..."
+                                           class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
+                                </div>
+                            </div>
+                        </div>
+
+                        ${render3PhotoSlotsBox(idx, item)}
+                    </div>`;
+                    return;
+                }
+
+                // การ์ดสำหรับอุปกรณ์ปกติจากฐานข้อมูล MAM
                 const mamBadgeClass = (item.mam_status === 'ใช้งานได้' || item.mam_status === 'ปกติ')
                     ? 'bg-emerald-50 text-emerald-600 border-emerald-200'
                     : 'bg-rose-50 text-rose-600 border-rose-200';
                 const installDateDisplay = (item.install_date && String(item.install_date).trim() !== '') ? item.install_date : '-';
-
-                const existingMissingPhotos = Array.isArray(item.missing_photos) ? item.missing_photos : [];
-                const pendingFiles = pendingMissingFilesMap[idx] || [];
-                const totalMissingPhotos = existingMissingPhotos.length + pendingFiles.length;
 
                 let editInfoBox = '';
                 if (isEditInfo) {
@@ -528,49 +798,7 @@
                     </div>`;
                 }
 
-                let missingPhotosBox = '';
-                if (isMissing) {
-                    const existingThumbs = existingMissingPhotos.map((ph, pIdx) => {
-                        const rawUrl = ph.thumbnailUrl || ph.webViewLink || ph.url || '';
-                        const imgUrl = resolvePhotoUrl(rawUrl);
-                        return `
-                        <div class="relative rounded-xl overflow-hidden border-2 border-rose-200 bg-white h-20">
-                            <img src="${safeEscape(imgUrl)}" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/160x120?text=Photo'">
-                            <button type="button" onclick="removeExistingMissingPhoto(${idx}, ${pIdx})" title="ลบรูป"
-                                    class="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center shadow">
-                                <i class="ph-bold ph-x"></i>
-                            </button>
-                        </div>`;
-                    }).join('');
-
-                    const pendingThumbs = pendingFiles.map((file, fIdx) => {
-                        const objUrl = URL.createObjectURL(file);
-                        return `
-                        <div class="relative rounded-xl overflow-hidden border-2 border-amber-300 bg-white h-20">
-                            <img src="${objUrl}" class="w-full h-full object-cover">
-                            <span class="absolute bottom-1 left-1 bg-amber-500 text-white text-[9px] font-bold px-1.5 rounded">ใหม่</span>
-                            <button type="button" onclick="removePendingMissingPhoto(${idx}, ${fIdx})" title="ลบรูป"
-                                    class="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center shadow">
-                                <i class="ph-bold ph-x"></i>
-                            </button>
-                        </div>`;
-                    }).join('');
-
-                    missingPhotosBox = `
-                    <div class="mt-3 p-3.5 rounded-2xl bg-rose-50/70 border-2 border-rose-200 space-y-2.5">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <span class="text-xs font-extrabold text-rose-700 flex items-center gap-1.5">
-                                <i class="ph-fill ph-camera text-rose-500"></i> แนบภาพถ่ายหลักฐานอุปกรณ์ที่หายไป (${totalMissingPhotos}/3 รูป)
-                            </span>
-                            ${totalMissingPhotos < 3 ? `
-                            <label class="cursor-pointer inline-flex items-center gap-1 text-xs font-extrabold bg-rose-500 hover:bg-rose-600 text-white px-3 py-1.5 rounded-xl transition-all shadow-sm">
-                                <i class="ph-bold ph-upload-simple"></i> เลือกรูปภาพ
-                                <input type="file" accept="image/*" multiple class="hidden" onchange="handleMissingPhotoSelect(${idx}, event)">
-                            </label>` : `<span class="text-[11px] font-bold text-rose-500">ครบสูงสุด 3 รูปแล้ว</span>`}
-                        </div>
-                        ${(existingThumbs || pendingThumbs) ? `<div class="grid grid-cols-3 gap-2">${existingThumbs}${pendingThumbs}</div>` : `<p class="text-[11px] font-semibold text-rose-400">ยังไม่ได้แนบรูปภาพประกอบ (รูปจะแสดงในหน้ารายงาน "อุปกรณ์ที่หายไป" ของ PDF)</p>`}
-                    </div>`;
-                }
+                const missingPhotosBox = isMissing ? render3PhotoSlotsBox(idx, item) : '';
 
                 html += `
                 <div class="equip-item-card p-4 md:p-5 ${isMissing ? 'border-rose-300 bg-rose-50/20' : (isEditInfo ? 'border-amber-300 bg-amber-50/15' : '')}">
@@ -632,6 +860,51 @@
             container.innerHTML = html;
         }
 
+        function addMissingEquipmentItem() {
+            const basin = document.getElementById('basinSelect').value;
+            const stationCode = document.getElementById('stationSelect').value;
+            const stationName = document.getElementById('stationNameDisplay').textContent.trim();
+            const newIdx = currentEquipmentItems.length;
+
+            currentEquipmentItems.push({
+                id: `manual_${Date.now()}_${newIdx}`,
+                equipment_id: `manual_${Date.now()}_${newIdx}`,
+                station_id: stationCode,
+                station_code: stationCode,
+                station_name: stationName,
+                basin: basin,
+                category: mamCategoriesList[0] || '',
+                brand: '',
+                model: '',
+                serial_number: '',
+                location_point: currentGpsText || '',
+                install_date: formatRealDateTime(),
+                mam_status: 'ไม่พบใน MAM',
+                inspected_status: 'หายไป',
+                inspected_remark: '',
+                is_added_missing: true,
+                is_wrong_info: false,
+                missing_photos: [null, null, null],
+                _index: newIdx
+            });
+
+            renderEquipmentCards();
+            if (!currentGpsText) fetchCurrentGps(newIdx);
+        }
+
+        function removeAddedEquipmentItem(idx) {
+            currentEquipmentItems.splice(idx, 1);
+            // จัดเรียง index ของไฟล์ภาพที่รออัปโหลดให้ตรงกับ index ใหม่
+            const nextMap = {};
+            Object.keys(pendingSlotFilesMap).forEach(k => {
+                const oldIdx = parseInt(k, 10);
+                if (oldIdx < idx) nextMap[oldIdx] = pendingSlotFilesMap[oldIdx];
+                else if (oldIdx > idx) nextMap[oldIdx - 1] = pendingSlotFilesMap[oldIdx];
+            });
+            pendingSlotFilesMap = nextMap;
+            renderEquipmentCards();
+        }
+
         function updateItemStatus(idx, status) {
             if (!currentEquipmentItems[idx]) return;
             currentEquipmentItems[idx].inspected_status = status;
@@ -644,29 +917,20 @@
             currentEquipmentItems[idx][field] = val;
         }
 
-        function handleMissingPhotoSelect(idx, event) {
-            const files = Array.from(event.target.files || []);
-            if (files.length === 0) return;
-            const existingCount = Array.isArray(currentEquipmentItems[idx]?.missing_photos) ? currentEquipmentItems[idx].missing_photos.length : 0;
-            const currentPending = pendingMissingFilesMap[idx] || [];
-            const remainingSlots = Math.max(0, 3 - existingCount - currentPending.length);
-            if (files.length > remainingSlots) {
-                alert('แนบภาพถ่ายอุปกรณ์ที่หายไปได้สูงสุด 3 รูปต่อรายการครับ');
-            }
-            pendingMissingFilesMap[idx] = [...currentPending, ...files.slice(0, remainingSlots)];
+        function handleSlotPhotoSelect(idx, slot, event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            if (!pendingSlotFilesMap[idx]) pendingSlotFilesMap[idx] = [null, null, null];
+            pendingSlotFilesMap[idx][slot] = file;
             event.target.value = '';
             renderEquipmentCards();
         }
 
-        function removePendingMissingPhoto(idx, fileIdx) {
-            if (!pendingMissingFilesMap[idx]) return;
-            pendingMissingFilesMap[idx].splice(fileIdx, 1);
-            renderEquipmentCards();
-        }
-
-        function removeExistingMissingPhoto(idx, photoIdx) {
-            if (!currentEquipmentItems[idx] || !Array.isArray(currentEquipmentItems[idx].missing_photos)) return;
-            currentEquipmentItems[idx].missing_photos.splice(photoIdx, 1);
+        function clearSlotPhoto(idx, slot) {
+            if (pendingSlotFilesMap[idx]) pendingSlotFilesMap[idx][slot] = null;
+            if (currentEquipmentItems[idx] && Array.isArray(currentEquipmentItems[idx].missing_photos)) {
+                currentEquipmentItems[idx].missing_photos[slot] = null;
+            }
             renderEquipmentCards();
         }
 
@@ -677,15 +941,25 @@
 
         function setAllEquipmentStatus(status) {
             currentEquipmentItems.forEach(it => {
-                it.inspected_status = status;
-                it.is_wrong_info = (status === 'แก้ไขข้อมูล');
+                if (!it.is_added_missing) {
+                    it.inspected_status = status;
+                    it.is_wrong_info = (status === 'แก้ไขข้อมูล');
+                }
             });
             renderEquipmentCards();
         }
 
-        // บันทึกผลการตรวจสอบอุปกรณ์ลงฐานข้อมูล (รองรับอัปโหลดรูปอุปกรณ์ที่หายไป)
+        // บันทึกผลการตรวจสอบอุปกรณ์ลงฐานข้อมูล (รองรับอัปโหลดรูป 3 ช่องเข้าโฟลเดอร์ equipment บน Google Drive)
         async function saveEquipmentCheck() {
             if (currentEquipmentItems.length === 0) return;
+
+            for (let i = 0; i < currentEquipmentItems.length; i++) {
+                const it = currentEquipmentItems[i];
+                if (it.is_added_missing && (!it.category || String(it.category).trim() === '')) {
+                    alert(`กรุณาเลือก "ตัวอุปกรณ์" สำหรับรายการที่ #${i + 1} ก่อนบันทึกครับ`);
+                    return;
+                }
+            }
 
             const year = document.getElementById('contractYear').value;
             const period = document.getElementById('periodSelect').value;
@@ -696,7 +970,7 @@
             const btnSave = document.getElementById('btnSaveCheck');
 
             btnSave.disabled = true;
-            btnSave.innerHTML = '<i class="ph-bold ph-spinner animate-spin text-xl"></i> กำลังบันทึกข้อมูลและอัปโหลดรูป...';
+            btnSave.innerHTML = '<i class="ph-bold ph-spinner animate-spin text-xl"></i> กำลังบันทึกข้อมูลและอัปโหลดรูปเข้า Google Drive...';
 
             try {
                 const formData = new FormData();
@@ -708,10 +982,12 @@
                 formData.append('items', JSON.stringify(currentEquipmentItems));
                 formData.append('inspector_note', inspectorNote);
 
-                Object.keys(pendingMissingFilesMap).forEach(idxStr => {
-                    const files = pendingMissingFilesMap[idxStr] || [];
-                    files.forEach(file => {
-                        formData.append(`missing_photos_${idxStr}`, file);
+                Object.keys(pendingSlotFilesMap).forEach(idxStr => {
+                    const slots = pendingSlotFilesMap[idxStr] || [];
+                    slots.forEach((file, slotIdx) => {
+                        if (file) {
+                            formData.append(`equip_photo_${idxStr}_${slotIdx}`, file);
+                        }
                     });
                 });
 
@@ -728,8 +1004,8 @@
 
                 const result = await response.json();
                 if (response.ok && result.success) {
-                    alert('✅ บันทึกผลการตรวจสอบอุปกรณ์ประจำสถานีเรียบร้อยแล้ว!');
-                    pendingMissingFilesMap = {};
+                    alert('✅ บันทึกผลการตรวจสอบอุปกรณ์และอัปโหลดภาพถ่ายเรียบร้อยแล้ว!');
+                    pendingSlotFilesMap = {};
                     if (result.data && Array.isArray(result.data.items)) {
                         currentEquipmentItems = result.data.items.map((it, i) => ({ ...it, _index: i }));
                         renderEquipmentCards();

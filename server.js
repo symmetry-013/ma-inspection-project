@@ -183,10 +183,11 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
             const stLower = st.toLowerCase();
             const isWrongInfo = (st === 'แก้ไขข้อมูล' || st === 'แก้ไข ข้อมูล' || it.is_wrong_info === true);
             const isMissing = (st === 'หายไป' || st === 'สูญหาย' || st === 'อุปกรณ์ที่หายไป');
+            const isAddedMissing = (it.is_added_missing === true);
             const isBroken = (rawSt === false || stLower === 'false' || st === 'ชำรุด' || st === 'ขัดข้อง' || st === 'ใช้งานไม่ได้' || st === 'ไม่ผ่าน' || st === '0' || isMissing);
 
             if (isWrongInfo) base.has_wrong_info = true;
-            if (isMissing) {
+            if (isMissing || isAddedMissing) {
                 base.has_missing_equip = true;
                 base.missing_items.push(it);
             }
@@ -585,6 +586,7 @@ const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
 const GOOGLE_REDIRECT_URI = process.env.GOOGLE_REDIRECT_URI || `https://ma-inspection-project.onrender.com/auth/google/callback`;
 const GOOGLE_DRIVE_FOLDER_ID = process.env.GOOGLE_DRIVE_FOLDER_ID || '1YYa-Cu1vu-Ei9a0qpJMFOTJxmQPN2srv';
+const GOOGLE_DRIVE_EQUIPMENT_FOLDER_ID = process.env.GOOGLE_DRIVE_EQUIPMENT_FOLDER_ID || '1bapLITUTiHc1zlpNfhMgqMOfIlkedaL8';
 
 let driveAuthorized = false;
 let oauth2Client;
@@ -949,9 +951,9 @@ app.get('/api/images/:fileId', async (req, res) => {
     }
 });
 
-async function getTargetFolderId(folderPathArray) {
+async function getTargetFolderId(folderPathArray, rootFolderId = GOOGLE_DRIVE_FOLDER_ID) {
     if (!driveAuthorized) return null;
-    let currentParentId = GOOGLE_DRIVE_FOLDER_ID;
+    let currentParentId = rootFolderId || GOOGLE_DRIVE_FOLDER_ID;
 
     for (const folderName of folderPathArray) {
         if (!folderName || String(folderName).trim() === '' || folderName === 'ไม่ระบุ' || folderName === 'null') continue;
@@ -989,13 +991,18 @@ async function getTargetFolderId(folderPathArray) {
     return currentParentId;
 }
 
-async function uploadFileToFolder(file, targetFolderId) {
+async function uploadFileToFolder(file, targetFolderId, customPrefix = '') {
     if (!driveAuthorized) return null;
     try {
         const bufferStream = new stream.PassThrough();
         bufferStream.end(file.buffer);
 
-        const safeName = Date.now() + '-' + file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
+        const extMatch = String(file.originalname || '').match(/(\.[a-zA-Z0-9]+)$/);
+        const ext = extMatch ? extMatch[1] : '.jpg';
+        const baseClean = String(file.originalname || 'photo.jpg').replace(/[^a-zA-Z0-9.-]/g, '_');
+        const safeName = customPrefix
+            ? `${customPrefix}_${Date.now()}${ext}`
+            : `${Date.now()}-${baseClean}`;
         
         const response = await drive.files.create({
             requestBody: { name: safeName, parents: targetFolderId ? [targetFolderId] : [GOOGLE_DRIVE_FOLDER_ID] },
@@ -1192,6 +1199,20 @@ app.get('/api/mam/sync-status', checkApiAuth, async (req, res) => {
     }
 });
 
+app.get('/api/mam/categories', checkApiAuth, async (req, res) => {
+    try {
+        const rawCats = await MamEquipment.distinct('category');
+        const categories = [...new Set(
+            rawCats
+                .map(c => cleanExcelFormulaEscape(c))
+                .filter(c => c && String(c).trim() !== '' && String(c).trim() !== '-')
+        )].sort((a, b) => String(a).localeCompare(String(b), 'th'));
+        res.status(200).json({ success: true, count: categories.length, categories });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
 app.get('/api/mam/stations', checkApiAuth, async (req, res) => {
     try {
         const { basin } = req.query;
@@ -1300,22 +1321,61 @@ app.post('/api/mam/equipment-check', checkApiAuth, upload.any(), async (req, res
         const periodLabel = formatPeriodLabel(period || 'งวดที่1');
         const cleanStationCode = String(station_code).trim();
 
-        // อัปโหลดรูปภาพประกอบสำหรับอุปกรณ์ที่หายไป (fieldname: missing_photos_<index>)
+        // อัปโหลดรูปภาพประกอบสำหรับอุปกรณ์ที่หายไป / อุปกรณ์ที่เพิ่มใหม่
+        // โครงสร้างโฟลเดอร์ Google Drive (equipment): ปีสัญญา >>> งวดที่ >>> ลุ่มน้ำ >>> รหัสสถานี >>> อุปกรณ์ที่เพิ่ม >>> ภาพถ่าย
+        const PHOTO_SLOT_META = [
+            { slot: 0, label: 'ภาพรวมอุปกรณ์', prefix: '1_overview' },
+            { slot: 1, label: 'ภาพถ่ายยี่ห้อ/รุ่น', prefix: '2_brand_model' },
+            { slot: 2, label: 'รหัสอุปกรณ์ S/N', prefix: '3_serial_number' }
+        ];
+
         if (Array.isArray(req.files) && req.files.length > 0) {
-            const yearFolder = `ปีงบ_${yearVal}`;
-            const targetFolderId = await getTargetFolderId([yearFolder, periodLabel, basin || 'ไม่ระบุลุ่มน้ำ', cleanStationCode, 'อุปกรณ์ที่หายไป']);
+            const yearFolder = `ปีสัญญา_${yearVal}`;
             for (const file of req.files) {
-                const match = String(file.fieldname || '').match(/^missing_photos_(\d+)$/);
-                if (!match) continue;
-                const itemIdx = parseInt(match[1], 10);
-                if (!items[itemIdx]) continue;
-                const uploaded = await uploadFileToFolder(file, targetFolderId);
-                if (uploaded) {
-                    if (!Array.isArray(items[itemIdx].missing_photos)) {
-                        items[itemIdx].missing_photos = [];
+                const slotMatch = String(file.fieldname || '').match(/^equip_photo_(\d+)_([0-2])$/);
+                const legacyMatch = !slotMatch ? String(file.fieldname || '').match(/^missing_photos_(\d+)$/) : null;
+                if (!slotMatch && !legacyMatch) continue;
+
+                const itemIdx = parseInt((slotMatch || legacyMatch)[1], 10);
+                const itemObj = items[itemIdx];
+                if (!itemObj) continue;
+
+                const equipFolderName = String(itemObj.category || 'อุปกรณ์อื่นๆ').trim().replace(/[\\/:*?"<>|]/g, '_') || 'อุปกรณ์อื่นๆ';
+                const targetFolderId = await getTargetFolderId(
+                    [yearFolder, periodLabel, basin || 'ไม่ระบุลุ่มน้ำ', cleanStationCode, equipFolderName, 'ภาพถ่าย'],
+                    GOOGLE_DRIVE_EQUIPMENT_FOLDER_ID
+                );
+
+                if (!Array.isArray(itemObj.missing_photos)) {
+                    itemObj.missing_photos = [null, null, null];
+                }
+
+                if (slotMatch) {
+                    const slotIdx = parseInt(slotMatch[2], 10);
+                    const meta = PHOTO_SLOT_META[slotIdx] || PHOTO_SLOT_META[0];
+                    const uploaded = await uploadFileToFolder(file, targetFolderId, meta.prefix);
+                    if (uploaded) {
+                        while (itemObj.missing_photos.length < 3) itemObj.missing_photos.push(null);
+                        itemObj.missing_photos[slotIdx] = {
+                            ...uploaded,
+                            slot: slotIdx,
+                            label: meta.label
+                        };
                     }
-                    if (items[itemIdx].missing_photos.length < 3) {
-                        items[itemIdx].missing_photos.push(uploaded);
+                } else {
+                    const nextSlot = itemObj.missing_photos.findIndex(x => !x);
+                    const slotIdx = nextSlot >= 0 ? nextSlot : itemObj.missing_photos.length;
+                    if (slotIdx < 3) {
+                        const meta = PHOTO_SLOT_META[slotIdx] || PHOTO_SLOT_META[0];
+                        const uploaded = await uploadFileToFolder(file, targetFolderId, meta.prefix);
+                        if (uploaded) {
+                            while (itemObj.missing_photos.length < 3) itemObj.missing_photos.push(null);
+                            itemObj.missing_photos[slotIdx] = {
+                                ...uploaded,
+                                slot: slotIdx,
+                                label: meta.label
+                            };
+                        }
                     }
                 }
             }
