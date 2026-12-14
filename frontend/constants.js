@@ -52,6 +52,89 @@ function escapeHtml(unsafe) {
 }
 
 // =========================================================================
+// ประเภทการตรวจวัดของแต่ละสถานี (จากคอลัมน์ L ตารางสถานีมาตรฐาน)
+// ค่าเริ่มต้นของสถานีอื่นๆ (รวม TNB.06 และ TMK03) คือ "WL,R"
+// WL = ระดับน้ำอย่างเดียว, R = น้ำฝนอย่างเดียว, NONE = สถานีพิเศษไม่มีสอบเทียบ WL/R
+// =========================================================================
+const stationTypeLists = {
+    WL: [
+        "TG05","TG06","TG12","TG08","TG11","TG13","TKH.132","TKH.131","TKH-133","TPR.9",
+        "TE.106","TE.107","TE.108","TE.109","TE.110","TE.111","TE.112","TE.113","TE.114","TE.115",
+        "Tkol.16","Tkol.18","Tkol.24","Tkol.25","Tkol.5(TX.361)","Tpat.1","Tpat.2","Tpat.6",
+        "TP.101","TP.106","TP.26A","TPB16","TM.104","TM.159","TM.171","TM.176","TM.182",
+        "TM.195 (U/S), (D/S)","TM.197 (D/S)","TM.1A","TM.200 (U/S), (D/S)","TM.204 (U/S), (D/S)",
+        "TM.205 (U/S), (D/S)","TM.206 (U/S), (D/S)","TM.2A","TM.89","TM.9","TK.11A","TK.35A",
+        "TSK.11","TSK.10","TSK.7"
+    ],
+    R: [
+        "TG01","TG02","TG14","TG10","TKL-R1","TKL-R2","TKL-R3","TKL-R4","TKS-R1","TKS-R2",
+        "TKS-R3","TKS-R4","TKS-R5","TKS-R6","TKH-R1","TKH-R2","TKH-R3","TKH-R4","TKH-R5",
+        "TKH-R6","TKH-R7","TKH-R8","TKH-R9","TPR.2","TPR.6","ST_01","ST_05","ST_09","TTR.11",
+        "TTR.12","TTR.13","TTR.14","LP-04","LP-05","TE-R1","TE-R10","TE-R11","TE-R12","TE-R13",
+        "TE-R14","TE-R15","TE-R16","TE-R17","TE-R18","TE-R19","TE-R2","TE-R20","TE-R21","TE-R22",
+        "TE-R23","TE-R24","TE-R25","TE-R26","TE-R27","TE-R3","TE-R4","TE-R5","TE-R6","TE-R7",
+        "TE-R8","TE-R9","TTP02","TTP04","TTP06","TTP07","TTP10","TTP14","TTP15","TTP17",
+        "LA02 (TLA-R1)","LA09 (TLA-R2)","TP3 (TKP-R1)","TP5 (TKP-R2)","TP8 (TKP-R3)","TTr1",
+        "TTr10","TTr13","TTr15","TTr2","TTr5","TTr7","TTr8","TSN.01","TSN.02","TSN.05","TSN.06",
+        "TSL16","TSL21","TSL23","TNwt.17","TNwt.5","TNy12","TNy13","Tkol.10","Tkol.13","Tkol.15",
+        "Tkol.22","Tkol.23","Tkol.8","Tkol.9","Tpat.16","Tpat.18","Tpat.19","Tpat.20","Tpat.22",
+        "Tpat.23","Tpat.24","TS.3","TP.65","TP.77","TRKl.1","TRKl.2","TRKl.3","TRSm.1","TRSm.2",
+        "TRSn.1","TRWc.1","TUP.13","TUP.15","TUP.17","TUP.20","TUP.21","TUP.23","TPB01","TPB02",
+        "TPB03","TPB04","TPB05","TPB10","TPB09","TMN 02","TMN 06","TMN 07","TMN 09","TMN 11",
+        "TMN 13","TM-R1","TM-R2","TM-R3","TM-R4","TM-R5","TM-R6","TM-R7","12247","12237","59277",
+        "59287","40307","59297","40317","40347","TW.ss","TSK.1","TSK.3"
+    ],
+    NONE: ["TMK02"]
+};
+
+const _stationTypeLookup = (() => {
+    const exact = new Map();
+    const norm = new Map();
+    // คงจุด (.) ไว้เพื่อป้องกันการชนกันของรหัสคนละลุ่มน้ำ เช่น TTR.10 vs TTr10 และ TP.5 vs TP5
+    // ยกเว้นลุ่มน้ำโขงเหนือ (TG.01 -> TG01) ที่ตัดจุดออกแล้ว
+    const normKey = (c) => {
+        let s = String(c || '').trim().split('(')[0].trim().replace(/\s+/g, '').toUpperCase();
+        if (/^TG\.\d+$/.test(s)) s = s.replace('.', '');
+        return s;
+    };
+    for (const [typeKey, codes] of Object.entries(stationTypeLists)) {
+        codes.forEach(c => {
+            exact.set(String(c).trim().toUpperCase(), typeKey);
+            const nk = normKey(c);
+            if (nk) norm.set(nk, typeKey);
+        });
+    }
+    return { exact, norm, normKey };
+})();
+
+function getStationMeasureType(stationCode) {
+    if (!stationCode) return 'WL,R';
+    const up = String(stationCode).trim().toUpperCase();
+    if (_stationTypeLookup.exact.has(up)) return _stationTypeLookup.exact.get(up);
+    const nk = _stationTypeLookup.normKey(up);
+    if (nk && _stationTypeLookup.norm.has(nk)) return _stationTypeLookup.norm.get(nk);
+    return 'WL,R';
+}
+
+function getStationSensorFlags(stationCode) {
+    const type = getStationMeasureType(stationCode);
+    const hasWL = type === 'WL' || type === 'WL,R';
+    const hasR = type === 'R' || type === 'WL,R';
+    const isSpecial = type === 'NONE';
+    let label = 'วัดระดับน้ำ + น้ำฝน (WL,R)';
+    if (type === 'WL') label = 'วัดระดับน้ำอย่างเดียว (WL)';
+    else if (type === 'R') label = 'วัดน้ำฝนอย่างเดียว (R)';
+    else if (type === 'NONE') label = 'สถานีพิเศษ (ไม่มีสอบเทียบ WL/R)';
+    return { type, hasWL, hasR, isSpecial, label };
+}
+
+if (typeof window !== 'undefined') {
+    window.stationTypeLists = stationTypeLists;
+    window.getStationMeasureType = getStationMeasureType;
+    window.getStationSensorFlags = getStationSensorFlags;
+}
+
+// =========================================================================
 // ระบบจำกัดสิทธิ์กลุ่มลุ่มน้ำตามบัญชีผู้ใช้งาน (เฉพาะแอดมินเห็นทุกลุ่มน้ำและแก้ไขสิทธิ์ได้)
 // =========================================================================
 (function applyUserBasinPermissions() {

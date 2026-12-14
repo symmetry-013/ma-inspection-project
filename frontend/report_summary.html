@@ -290,21 +290,27 @@
             return v === 'false' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
         };
 
-        // ประเมินเมทริกซ์ 17 ช่อง (ตรงกับหน้า 3 ของ PDF)
+        // ประเมินเมทริกซ์ 17 ช่อง (ตรงกับหน้า 3 ของ PDF และแยกตามประเภทสถานี WL / WL,R / R / สถานีพิเศษ)
         function evaluateStationMatrix(item) {
             const isBroken = (k) => isBrokenValue(item[k]);
             const mamItems = Array.isArray(item.mam_items) ? item.mam_items : [];
+            const sensorFlags = typeof getStationSensorFlags === 'function'
+                ? getStationSensorFlags(item.id_name || '')
+                : { type: 'WL,R', hasWL: true, hasR: true, isSpecial: false };
 
             const cleanOk = !isBroken('clean');
-            const calibWlOk = !isBroken('wl') && !isBroken('wl1');
-            const calibROk = !isBroken('r');
+            const calibWlCol = sensorFlags.hasWL ? (!isBroken('wl') && !isBroken('wl1')) : null;
+            const calibRCol = sensorFlags.hasR ? !isBroken('r') : null;
+            const calibWlOk = calibWlCol !== false;
+            const calibROk = calibRCol !== false;
+
             const powerOk = !isBroken('power');
             const rtuOk = !['sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc'].some(isBroken);
             const modemOk = !(isBroken('sta_m1') && isBroken('sta_m2')) && !(isBroken('sta_m1') && !item.sta_m2);
             const powerSupplyOk = !(isBroken('sta_p1') && isBroken('sta_p2')) && !(isBroken('sta_p1') && !item.sta_p2);
             const cctvOk = !isBroken('sta_cctv1') && !isBroken('sta_cctv2');
-            const rainOk = !isBroken('sta_r');
-            const wlSensorOk = !isBroken('sta_wl') && !isBroken('sta_wl1') && !isBroken('sta_wl2');
+            const rainCol = sensorFlags.hasR ? !isBroken('sta_r') : null;
+            const wlSensorCol = sensorFlags.hasWL ? (!isBroken('sta_wl') && !isBroken('sta_wl1') && !isBroken('sta_wl2')) : null;
             const airTubeOk = !isBroken('sta_tro');
             const slingOk = !isBroken('sta_saling');
             const batteryOk = !isBroken('b2');
@@ -316,21 +322,23 @@
 
             const groupA = [
                 'power', 'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc',
-                'sta_cctv1', 'sta_cctv2', 'sta_r', 'sta_s', 'sta_wl', 'sta_tro',
-                'sta_gass', 'sta_wl2', 'sta_saling', 'sta_wl1'
+                'sta_cctv1', 'sta_cctv2', 'sta_s', 'sta_tro', 'sta_gass', 'sta_saling'
             ];
+            if (sensorFlags.hasR) groupA.push('sta_r');
+            if (sensorFlags.hasWL) groupA.push('sta_wl', 'sta_wl1', 'sta_wl2');
             let isSystemBroken = groupA.some(isBroken);
             if (isBroken('sta_m1') && isBroken('sta_m2')) isSystemBroken = true;
             if (isBroken('sta_p1') && isBroken('sta_p2')) isSystemBroken = true;
             const readyOk = !isSystemBroken;
 
             return {
+                sensorFlags,
                 readyOk,
                 cleanOk,
                 calibPassOk: calibWlOk && calibROk,
                 columns: [
-                    readyOk, cleanOk, calibWlOk, calibROk, powerOk, rtuOk, modemOk,
-                    powerSupplyOk, cctvOk, rainOk, wlSensorOk, airTubeOk, slingOk,
+                    readyOk, cleanOk, calibWlCol, calibRCol, powerOk, rtuOk, modemOk,
+                    powerSupplyOk, cctvOk, rainCol, wlSensorCol, airTubeOk, slingOk,
                     batteryOk, infoOk, noMissingOk, extraOk
                 ]
             };
@@ -527,10 +535,14 @@
                     const bName = item.code || item.basin || '-';
                     const stName = lookupStationName(stCode, bName) || item.name_id || stCode;
 
-                    const cellsHtml = mx.columns.map(ok => ok
-                        ? `<td class="p-1.5 border border-slate-300 text-emerald-700 font-black">✓</td>`
-                        : `<td class="p-1.5 border border-slate-300 bg-rose-500 text-white font-black">✗</td>`
-                    ).join('');
+                    const cellsHtml = mx.columns.map(cellVal => {
+                        if (cellVal === null) {
+                            return `<td class="p-1.5 border border-slate-300 bg-slate-100 text-slate-400 font-bold" title="ไม่มีอุปกรณ์นี้ตามประเภทสถานี">-</td>`;
+                        }
+                        return cellVal
+                            ? `<td class="p-1.5 border border-slate-300 text-emerald-700 font-black">✓</td>`
+                            : `<td class="p-1.5 border border-slate-300 bg-rose-500 text-white font-black">✗</td>`;
+                    }).join('');
 
                     rowsHtml += `
                     <tr class="hover:bg-cyan-50/40">

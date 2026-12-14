@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const https = require('https');
 const http = require('http');
+const { getStationSensorFlags } = require('./name_sv');
 
 // =======================================================
 // ฟังก์ชันช่วยโหลดรูปภาพผ่าน URL ด้วย Native Node.js
@@ -144,14 +145,19 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
         ? item.mam_items
         : (equipDoc && Array.isArray(equipDoc.items) ? equipDoc.items : []);
 
+    const stCodeForType = item.id_name || (torDoc && torDoc.station_id) || (equipDoc && equipDoc.station_code) || '';
+    const sensorFlags = getStationSensorFlags(stCodeForType);
+
     const isBroken = (k) => isBrokenValue(item[k]);
 
     // 1. ความสะอาด
     const cleanOk = !isBroken('clean');
 
-    // 2. สอบเทียบ WL (ระดับน้ำ) & 3. สอบเทียบ R (น้ำฝน)
-    const calibWlOk = !isBroken('wl') && !isBroken('wl1');
-    const calibROk = !isBroken('r');
+    // 2. สอบเทียบ WL (ระดับน้ำ) & 3. สอบเทียบ R (น้ำฝน) — แยกตามประเภทสถานี (null = ไม่มีอุปกรณ์นี้ในสถานี)
+    const calibWlCol = sensorFlags.hasWL ? (!isBroken('wl') && !isBroken('wl1')) : null;
+    const calibRCol = sensorFlags.hasR ? !isBroken('r') : null;
+    const calibWlOk = calibWlCol !== false;
+    const calibROk = calibRCol !== false;
 
     // 4. ระบบไฟฟ้า
     const powerOk = !isBroken('power');
@@ -168,11 +174,13 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
     // 8. กล้อง CCTV
     const cctvOk = !isBroken('sta_cctv1') && !isBroken('sta_cctv2');
 
-    // 9. เครื่องวัดน้ำฝน
-    const rainOk = !isBroken('sta_r');
+    // 9. เครื่องวัดน้ำฝน (null หากสถานีไม่มีเซ็นเซอร์น้ำฝน)
+    const rainCol = sensorFlags.hasR ? !isBroken('sta_r') : null;
+    const rainOk = rainCol !== false;
 
-    // 10. เครื่องวัดระดับน้ำ
-    const wlSensorOk = !isBroken('sta_wl') && !isBroken('sta_wl1') && !isBroken('sta_wl2');
+    // 10. เครื่องวัดระดับน้ำ (null หากสถานีไม่มีเซ็นเซอร์ระดับน้ำ)
+    const wlSensorCol = sensorFlags.hasWL ? (!isBroken('sta_wl') && !isBroken('sta_wl1') && !isBroken('sta_wl2')) : null;
+    const wlSensorOk = wlSensorCol !== false;
 
     // 11. ท่อลม
     const airTubeOk = !isBroken('sta_tro');
@@ -203,19 +211,21 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
         ? Boolean(item.extra_tasks_ok)
         : !extraEvals.some(ev => isBrokenValue(ev.result));
 
-    // 0. พร้อมใช้งาน (ใช้เงื่อนไขมาตรฐาน: ระบบหลัก power/RTU/CCTV/Rain/Surge/WL/ท่อลม/สลิง และ Modem/PowerSupply ทั้งคู่)
+    // 0. พร้อมใช้งาน (ตรวจเฉพาะระบบหลักที่มีจริงในสถานี)
     let isSystemBroken = false;
     const groupA = [
         'power', 'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc',
-        'sta_cctv1', 'sta_cctv2', 'sta_r', 'sta_s', 'sta_wl', 'sta_tro',
-        'sta_gass', 'sta_wl2', 'sta_saling', 'sta_wl1'
+        'sta_cctv1', 'sta_cctv2', 'sta_s', 'sta_tro', 'sta_gass', 'sta_saling'
     ];
+    if (sensorFlags.hasR) groupA.push('sta_r');
+    if (sensorFlags.hasWL) groupA.push('sta_wl', 'sta_wl1', 'sta_wl2');
     if (groupA.some(key => isBroken(key))) isSystemBroken = true;
     if (isBroken('sta_m1') && isBroken('sta_m2')) isSystemBroken = true;
     if (isBroken('sta_p1') && isBroken('sta_p2')) isSystemBroken = true;
     const readyOk = !isSystemBroken;
 
     return {
+        sensorFlags,
         readyOk,
         cleanOk,
         calibWlOk,
@@ -239,15 +249,15 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
         columns: [
             readyOk,
             cleanOk,
-            calibWlOk,
-            calibROk,
+            calibWlCol,
+            calibRCol,
             powerOk,
             rtuOk,
             modemOk,
             powerSupplyOk,
             cctvOk,
-            rainOk,
-            wlSensorOk,
+            rainCol,
+            wlSensorCol,
             airTubeOk,
             slingOk,
             batteryOk,
@@ -662,12 +672,16 @@ async function generateInspectionPDF(
                 doc.font('ThaiBold').fontSize(7.5).fillColor('#0f172a');
                 doc.text(safeText(String(b.stCode).substring(0, 12)), mX[1] + 2, mY + 4, { width: mWidths[1] - 4, align: 'center', lineBreak: false });
 
-                // 17 ช่องสถานะ ✓ / ✗
-                b.matrix.columns.forEach((isOk, cIdx) => {
+                // 17 ช่องสถานะ ✓ / ✗ / - (ไม่มีอุปกรณ์ตามประเภทสถานี)
+                b.matrix.columns.forEach((cellState, cIdx) => {
                     const colIdx = cIdx + 2;
                     const cx = mX[colIdx];
                     const cw = mWidths[colIdx];
-                    if (!isOk) {
+                    if (cellState === null) {
+                        doc.rect(cx + 0.4, mY + 0.4, cw - 0.8, mRowH - 0.8).fill('#f1f5f9');
+                        doc.font('ThaiBold').fontSize(8.5).fillColor('#94a3b8');
+                        doc.text('-', cx, mY + 3.5, { width: cw, align: 'center', lineBreak: false });
+                    } else if (!cellState) {
                         doc.rect(cx + 0.4, mY + 0.4, cw - 0.8, mRowH - 0.8).fill('#ef4444');
                         drawCross(doc, cx + cw / 2, mY + mRowH / 2, 3.8, '#ffffff');
                     } else {
@@ -719,26 +733,32 @@ async function generateInspectionPDF(
             // กล่องข้อมูลสถานี
             let yPos = 75;
             doc.rect(30, yPos, 535, 38).lineWidth(0.75).stroke('#94a3b8');
+            const stFlags = matrix.sensorFlags || getStationSensorFlags(stCode);
+            const stTypeShort = stFlags.type === 'NONE' ? 'สถานีพิเศษ' : stFlags.type;
             doc.font('ThaiBold').fontSize(9).fillColor('#0f172a');
-            doc.text(safeText(`รหัสสถานี: ${stCode}`), 38, yPos + 5, { width: 130, lineBreak: false });
-            doc.text(safeText(`ชื่อสถานี: ${String(stName).substring(0, 34)}`), 170, yPos + 5, { width: 230, lineBreak: false });
+            doc.text(safeText(`รหัสสถานี: ${stCode} (${stTypeShort})`), 38, yPos + 5, { width: 155, lineBreak: false });
+            doc.text(safeText(`ชื่อสถานี: ${String(stName).substring(0, 30)}`), 195, yPos + 5, { width: 205, lineBreak: false });
             doc.text(safeText(`กลุ่มลุ่มน้ำ: ${stBasin}`), 405, yPos + 5, { width: 155, lineBreak: false });
 
             doc.font('ThaiRegular').fontSize(8).fillColor('#334155');
             const latLonStr = (item.lat && item.lon) ? `${item.lat}, ${item.lon}` : 'ไม่ระบุ';
             doc.text(safeText(`พิกัด GPS: ${latLonStr}  |  สถานที่: ${String(item.geoAddress || '-').substring(0, 75)}`), 38, yPos + 21, { width: 520, lineBreak: false });
 
-            // ส่วนที่ 1: ตารางผลการตรวจสอบสภาพสถานีและอุปกรณ์สนาม (3 ข้อหลัก + อุปกรณ์จาก MAM สูงสุด 30 รายการ แบ่งซ้าย-ขวา)
+            // ส่วนที่ 1: ตารางผลการตรวจสอบสภาพสถานีและอุปกรณ์สนาม (ข้อหลักตามประเภทสถานี + อุปกรณ์จาก MAM แบ่งซ้าย-ขวา)
             yPos = 119;
             doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
             doc.text(safeText('1. ผลการตรวจสอบสภาพสถานีและอุปกรณ์สนาม (ข้อมูลจากระบบตรวจอุปกรณ์สนาม)'), 30, yPos);
             yPos += 14;
 
             const checklistRows = [
-                { name: 'ความสะอาด', status: matrix.cleanOk ? 'ผ่าน' : 'ไม่ผ่าน', isBad: !matrix.cleanOk, isWrongInfo: false },
-                { name: 'สอบเทียบระดับน้ำ', status: matrix.calibWlOk ? 'ผ่าน' : 'ไม่ผ่าน', isBad: !matrix.calibWlOk, isWrongInfo: false },
-                { name: 'สอบเทียบน้ำฝน', status: matrix.calibROk ? 'ผ่าน' : 'ไม่ผ่าน', isBad: !matrix.calibROk, isWrongInfo: false }
+                { name: 'ความสะอาด', status: matrix.cleanOk ? 'ผ่าน' : 'ไม่ผ่าน', isBad: !matrix.cleanOk, isWrongInfo: false }
             ];
+            if (stFlags.hasWL) {
+                checklistRows.push({ name: 'สอบเทียบระดับน้ำ (WL)', status: matrix.calibWlOk ? 'ผ่าน' : 'ไม่ผ่าน', isBad: !matrix.calibWlOk, isWrongInfo: false });
+            }
+            if (stFlags.hasR) {
+                checklistRows.push({ name: 'สอบเทียบน้ำฝน (R)', status: matrix.calibROk ? 'ผ่าน' : 'ไม่ผ่าน', isBad: !matrix.calibROk, isWrongInfo: false });
+            }
 
             const activeEquipItems = matrix.mamItems.length > 0
                 ? matrix.mamItems

@@ -167,9 +167,15 @@
                         </select>
                     </div>
                     <div class="space-y-1.5 md:col-span-2 mt-2">
-                        <label class="text-sm font-bold text-slate-600">ชื่อสถานี</label>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <label class="text-sm font-bold text-slate-600">ชื่อสถานี</label>
+                            <span id="calibStationTypeBadge" class="hidden text-xs font-extrabold px-2.5 py-1 rounded-xl border"></span>
+                        </div>
                         <input type="text" name="myData2" id="myData2" readonly placeholder="ชื่อสถานีจะปรากฏอัตโนมัติ" 
                                class="w-full p-4 rounded-xl bg-amber-50 border-2 border-amber-200 text-amber-600 font-extrabold text-center text-lg focus:outline-none">
+                    </div>
+                    <div id="calibSpecialNotice" class="hidden md:col-span-2 p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-900 text-sm font-bold text-center">
+                        <i class="ph-fill ph-sparkle text-amber-500 text-lg"></i> สถานีพิเศษ: ไม่มีอุปกรณ์สอบเทียบระดับน้ำ (WL) และค่าน้ำฝน (R)
                     </div>
                     <div class="space-y-1.5 md:col-span-2">
                         <label class="text-sm font-bold text-slate-600">ที่ตั้งอาคาร</label>
@@ -182,7 +188,7 @@
             </div>
 
             <!-- ส่วนที่ 2: สอบเทียบระดับน้ำ ครั้งที่ 1 -->
-            <div class="puffy-container p-6 md:p-8 border-t-8 border-t-sky-400">
+            <div id="calibWl1Section" class="puffy-container p-6 md:p-8 border-t-8 border-t-sky-400">
                 <h2 class="text-xl font-bold text-sky-600 mb-5 flex items-center gap-2 border-b-2 border-sky-100 pb-3">
                     <i class="ph-fill ph-waves text-2xl"></i> สอบเทียบระดับน้ำ ครั้งที่ 1
                 </h2>
@@ -222,7 +228,7 @@
             </div>
 
             <!-- ส่วนที่ 3: สอบเทียบระดับน้ำ ครั้งที่ 2 -->
-            <div class="puffy-container p-6 md:p-8 border-t-8 border-t-emerald-400">
+            <div id="calibWl2Section" class="puffy-container p-6 md:p-8 border-t-8 border-t-emerald-400">
                 <h2 class="text-xl font-bold text-emerald-600 mb-5 flex items-center gap-2 border-b-2 border-emerald-100 pb-3">
                     <i class="ph-fill ph-arrows-clockwise text-2xl"></i> สอบเทียบระดับน้ำ ครั้งที่ 2
                 </h2>
@@ -257,7 +263,7 @@
             </div>
 
             <!-- ส่วนที่ 4: สอบเทียบค่าน้ำฝน -->
-            <div class="puffy-container p-6 md:p-8 border-t-8 border-t-violet-400">
+            <div id="calibRainSection" class="puffy-container p-6 md:p-8 border-t-8 border-t-violet-400">
                 <h2 class="text-xl font-bold text-violet-600 mb-5 flex items-center gap-2 border-b-2 border-violet-100 pb-3">
                     <i class="ph-fill ph-cloud-rain text-2xl"></i> สอบเทียบค่าน้ำฝน (Rainfall)
                 </h2>
@@ -332,10 +338,51 @@
         }
         basinSelect.innerHTML += '<option value="">ไม่มี</option><option value="ไม่ทราบ">ไม่ทราบ</option>';
 
+        function applyCalibStationTypeUI(code) {
+            const wl1Sec = document.getElementById('calibWl1Section');
+            const wl2Sec = document.getElementById('calibWl2Section');
+            const rainSec = document.getElementById('calibRainSection');
+            const badge = document.getElementById('calibStationTypeBadge');
+            const specialNotice = document.getElementById('calibSpecialNotice');
+
+            if (!code || typeof getStationSensorFlags !== 'function') {
+                if (wl1Sec) wl1Sec.classList.remove('hidden');
+                if (wl2Sec) wl2Sec.classList.remove('hidden');
+                if (rainSec) rainSec.classList.remove('hidden');
+                if (badge) badge.classList.add('hidden');
+                if (specialNotice) specialNotice.classList.add('hidden');
+                return;
+            }
+
+            const flags = getStationSensorFlags(code);
+            if (wl1Sec) wl1Sec.classList.toggle('hidden', !flags.hasWL);
+            if (wl2Sec) wl2Sec.classList.toggle('hidden', !flags.hasWL);
+            if (rainSec) rainSec.classList.toggle('hidden', !flags.hasR);
+            if (specialNotice) specialNotice.classList.toggle('hidden', !flags.isSpecial);
+
+            if (badge) {
+                badge.classList.remove('hidden');
+                if (flags.type === 'WL') {
+                    badge.className = 'text-xs font-extrabold px-2.5 py-1 rounded-xl border bg-cyan-50 text-cyan-800 border-cyan-300';
+                    badge.textContent = 'ประเภทสถานี: WL (สอบเทียบระดับน้ำอย่างเดียว)';
+                } else if (flags.type === 'R') {
+                    badge.className = 'text-xs font-extrabold px-2.5 py-1 rounded-xl border bg-violet-50 text-violet-800 border-violet-300';
+                    badge.textContent = 'ประเภทสถานี: R (สอบเทียบน้ำฝนอย่างเดียว)';
+                } else if (flags.isSpecial) {
+                    badge.className = 'text-xs font-extrabold px-2.5 py-1 rounded-xl border bg-amber-100 text-amber-900 border-amber-300';
+                    badge.textContent = 'ประเภทสถานี: สถานีพิเศษ (ไม่มีสอบเทียบ WL/R)';
+                } else {
+                    badge.className = 'text-xs font-extrabold px-2.5 py-1 rounded-xl border bg-sky-50 text-sky-800 border-sky-300';
+                    badge.textContent = 'ประเภทสถานี: WL,R (สอบเทียบระดับน้ำ + น้ำฝน)';
+                }
+            }
+        }
+
         basinSelect.addEventListener("change", () => {
             const selectedBasin = basinSelect.value.trim();
             stationInput.innerHTML = '<option value="" disabled selected>-- เลือกรหัสสถานี --</option>';
             stationNameInput.value = "";
+            applyCalibStationTypeUI("");
             if (typeof stationsData !== 'undefined' && stationsData[selectedBasin]) {
                 stationInput.disabled = false;
                 for (let code in stationsData[selectedBasin]) {
@@ -352,6 +399,7 @@
             if (typeof stationsData !== 'undefined' && stationsData[selectedBasin] && stationsData[selectedBasin][code]) {
                 stationNameInput.value = stationsData[selectedBasin][code];
             } else { stationNameInput.value = ""; }
+            applyCalibStationTypeUI(code);
         });
 
         async function handleFormSubmit(event) {
@@ -403,6 +451,7 @@
                     contractYearSelect.value = (currentThaiFiscalYear >= startYear && currentThaiFiscalYear <= startYear + totalYears) ? currentThaiFiscalYear : startYear;
                     stationInput.disabled = true;
                     stationNameInput.value = "";
+                    applyCalibStationTypeUI("");
                 } else { throw new Error(result.message || 'การตอบกลับจากเซิร์ฟเวอร์ผิดพลาด'); }
             } catch (error) {
                 console.error('Submit Error:', error);

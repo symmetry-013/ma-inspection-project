@@ -11,7 +11,12 @@ const { google } = require('googleapis');
 const axios = require('axios');
 
 const { generateInspectionPDF } = require('./pdfGenerator');
-const { equipmentMap: svEquipmentMap, hardcodedBasins: svHardcodedBasins, stationsData: svStationsData } = require('./name_sv');
+const {
+    equipmentMap: svEquipmentMap,
+    hardcodedBasins: svHardcodedBasins,
+    stationsData: svStationsData,
+    getStationSensorFlags
+} = require('./name_sv');
 const {
     Equipment: MamEquipment,
     TorTask: MamTorTask,
@@ -121,10 +126,16 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
     allKeys.forEach(k => { base[k] = 'ปกติ'; });
 
     // 1. ตรวจสอบจากผลประเมิน TOR และผลตรวจมาตรฐาน (tor_inspection.html)
+    const sensorFlags = getStationSensorFlags(base.id_name);
+    base.station_type = sensorFlags.type;
+    base.has_wl = sensorFlags.hasWL;
+    base.has_r = sensorFlags.hasR;
+
     const stdChecks = (torDoc && torDoc.standard_checks && typeof torDoc.standard_checks === 'object') ? torDoc.standard_checks : null;
     base.standard_checks = stdChecks;
 
     const isFalseVal = (v) => v === false || ['false', 'ไม่ผ่าน', 'ชำรุด', 'ขัดข้อง', 'ไม่ถูกต้อง', '0'].includes(String(v || '').trim().toLowerCase());
+    const isNaVal = (v) => String(v || '').trim().toUpperCase() === 'N/A';
 
     if (torDoc && Array.isArray(torDoc.evaluations)) {
         base.tor_evaluations = torDoc.evaluations;
@@ -137,8 +148,8 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
             }
             if (nameAndKey.includes('step_3') || nameAndKey.includes('สอบเทียบ')) {
                 if (isFail) {
-                    base.wl = 'ไม่ผ่าน';
-                    base.r = 'ไม่ผ่าน';
+                    if (sensorFlags.hasWL) base.wl = 'ไม่ผ่าน';
+                    if (sensorFlags.hasR) base.r = 'ไม่ผ่าน';
                 }
             }
             if (isFail) {
@@ -156,13 +167,32 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
 
     // ค่าจากส่วนตรวจสอบมาตรฐาน (สัมพันธ์กับตารางรายงาน PDF) มีลำดับความสำคัญสูงสุด
     if (stdChecks) {
-        if (stdChecks.clean !== undefined && stdChecks.clean !== '') base.clean = isFalseVal(stdChecks.clean) ? 'ไม่ผ่าน' : 'ผ่าน';
-        if (stdChecks.calib_wl !== undefined && stdChecks.calib_wl !== '') {
+        if (stdChecks.clean !== undefined && stdChecks.clean !== '' && !isNaVal(stdChecks.clean)) {
+            base.clean = isFalseVal(stdChecks.clean) ? 'ไม่ผ่าน' : 'ผ่าน';
+        }
+        if (sensorFlags.hasWL && stdChecks.calib_wl !== undefined && stdChecks.calib_wl !== '' && !isNaVal(stdChecks.calib_wl)) {
             base.wl = isFalseVal(stdChecks.calib_wl) ? 'ไม่ผ่าน' : 'ผ่าน';
             base.wl1 = base.wl;
         }
-        if (stdChecks.calib_r !== undefined && stdChecks.calib_r !== '') base.r = isFalseVal(stdChecks.calib_r) ? 'ไม่ผ่าน' : 'ผ่าน';
-        if (stdChecks.power !== undefined && stdChecks.power !== '') base.power = isFalseVal(stdChecks.power) ? 'ขัดข้อง' : 'ปกติ';
+        if (sensorFlags.hasR && stdChecks.calib_r !== undefined && stdChecks.calib_r !== '' && !isNaVal(stdChecks.calib_r)) {
+            base.r = isFalseVal(stdChecks.calib_r) ? 'ไม่ผ่าน' : 'ผ่าน';
+        }
+        if (stdChecks.power !== undefined && stdChecks.power !== '' && !isNaVal(stdChecks.power)) {
+            base.power = isFalseVal(stdChecks.power) ? 'ขัดข้อง' : 'ปกติ';
+        }
+    }
+
+    // กรณีสถานีไม่มีอุปกรณ์วัดระดับน้ำหรือน้ำฝนตามประเภทสถานี ให้ระบุ N/A เพื่อไม่ให้นับผิดในรายงาน
+    if (!sensorFlags.hasWL) {
+        base.wl = 'N/A';
+        base.wl1 = 'N/A';
+        base.sta_wl = 'N/A';
+        base.sta_wl1 = 'N/A';
+        base.sta_wl2 = 'N/A';
+    }
+    if (!sensorFlags.hasR) {
+        base.r = 'N/A';
+        base.sta_r = 'N/A';
     }
 
     base.extra_tasks_ok = !(base.extra_evaluations || []).some(ev => isFalseVal(ev.result));

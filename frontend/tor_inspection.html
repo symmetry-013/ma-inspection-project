@@ -265,12 +265,22 @@
         <!-- กล่องที่ 3.5: สรุปผลการตรวจสอบมาตรฐานสถานี (สัมพันธ์กับตารางรายงาน PDF) -->
         <div class="puffy-container p-5 md:p-8 border-t-8 border-t-emerald-400">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-slate-100 pb-3 mb-4">
-                <h2 class="text-sm md:text-lg font-extrabold text-slate-700 flex items-center gap-2">
-                    <i class="ph-fill ph-check-square-offset text-emerald-500 text-xl"></i> 3. ผลการตรวจสอบมาตรฐานสถานี (เชื่อมโยงตารางสรุป PDF)
-                </h2>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-sm md:text-lg font-extrabold text-slate-700 flex items-center gap-2">
+                        <i class="ph-fill ph-check-square-offset text-emerald-500 text-xl"></i> 3. ผลการตรวจสอบมาตรฐานสถานี (เชื่อมโยงตารางสรุป PDF)
+                    </h2>
+                    <span id="sec3StationTypeBadge" class="text-[11px] font-extrabold px-2.5 py-1 rounded-xl border bg-sky-50 text-sky-700 border-sky-200">
+                        ประเภทสถานี: -
+                    </span>
+                </div>
                 <span class="text-[11px] font-bold bg-emerald-50 text-emerald-700 px-3 py-1 rounded-xl border border-emerald-200">
                     True = ผ่าน/ปกติ &nbsp;|&nbsp; False = ไม่ผ่าน/ขัดข้อง
                 </span>
+            </div>
+
+            <div id="sec3SpecialStationNotice" class="hidden mb-4 p-3 rounded-2xl bg-amber-50 border-2 border-amber-200 text-amber-800 text-xs font-bold flex items-center gap-2">
+                <i class="ph-fill ph-sparkle text-amber-500 text-lg shrink-0"></i>
+                <span id="sec3SpecialStationText"></span>
             </div>
 
             <!-- แถบแสดงข้อมูล job_status จาก MAM เพื่อเปรียบเทียบขณะตรวจรับ -->
@@ -416,15 +426,66 @@
             metaEl.innerHTML = metaParts.join('');
         }
 
+        function getCurrentStationFlags() {
+            const stEl = document.getElementById('stationSelect');
+            const code = stEl ? stEl.value : '';
+            if (typeof getStationSensorFlags === 'function') {
+                return getStationSensorFlags(code);
+            }
+            return { type: 'WL,R', hasWL: true, hasR: true, isSpecial: false, label: 'วัดระดับน้ำ + น้ำฝน (WL,R)' };
+        }
+
         function renderStandardChecks() {
             const grid = document.getElementById('standardChecksGrid');
             if (!grid) return;
+
+            const stEl = document.getElementById('stationSelect');
+            const stCode = stEl ? stEl.value : '';
+            const flags = getCurrentStationFlags();
+
+            const typeBadge = document.getElementById('sec3StationTypeBadge');
+            const specialNotice = document.getElementById('sec3SpecialStationNotice');
+            const specialText = document.getElementById('sec3SpecialStationText');
+
+            if (typeBadge) {
+                if (!stCode) {
+                    typeBadge.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded-xl border bg-slate-100 text-slate-500 border-slate-200';
+                    typeBadge.textContent = 'ประเภทสถานี: ยังไม่ได้เลือกสถานี';
+                } else if (flags.type === 'WL') {
+                    typeBadge.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded-xl border bg-cyan-50 text-cyan-800 border-cyan-300';
+                    typeBadge.textContent = 'ประเภทสถานี: WL (วัดระดับน้ำอย่างเดียว — ไม่มีสอบเทียบน้ำฝน)';
+                } else if (flags.type === 'R') {
+                    typeBadge.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded-xl border bg-violet-50 text-violet-800 border-violet-300';
+                    typeBadge.textContent = 'ประเภทสถานี: R (วัดน้ำฝนอย่างเดียว — ไม่มีสอบเทียบระดับน้ำ)';
+                } else if (flags.isSpecial) {
+                    typeBadge.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded-xl border bg-amber-100 text-amber-900 border-amber-300';
+                    typeBadge.textContent = 'ประเภทสถานี: สถานีพิเศษ (ไม่มีสอบเทียบ WL/R)';
+                } else {
+                    typeBadge.className = 'text-[11px] font-extrabold px-2.5 py-1 rounded-xl border bg-sky-50 text-sky-800 border-sky-300';
+                    typeBadge.textContent = 'ประเภทสถานี: WL,R (วัดระดับน้ำ + น้ำฝน)';
+                }
+            }
+
+            if (specialNotice && specialText) {
+                if (stCode && flags.isSpecial) {
+                    specialText.textContent = `สถานี ${stCode} เป็นสถานีพิเศษ (ไม่มีอุปกรณ์สอบเทียบระดับน้ำและน้ำฝน) ระบบจึงแสดงเฉพาะรายการตรวจสอบความสะอาดและระบบไฟฟ้า`;
+                    specialNotice.classList.remove('hidden');
+                } else {
+                    specialNotice.classList.add('hidden');
+                }
+            }
+
             const defs = [
-                { key: 'clean', label: 'ความสะอาด / กำจัดวัชพืชและแมลง', okLabel: 'ผ่าน (True)', failLabel: 'ไม่ผ่าน (False)', icon: 'ph-broom' },
-                { key: 'calib_wl', label: 'สอบเทียบระดับน้ำ (WL)', okLabel: 'ผ่าน (True)', failLabel: 'ไม่ผ่าน (False)', icon: 'ph-waves' },
-                { key: 'calib_r', label: 'สอบเทียบน้ำฝน (R)', okLabel: 'ผ่าน (True)', failLabel: 'ไม่ผ่าน (False)', icon: 'ph-cloud-rain' },
-                { key: 'power', label: 'ระบบไฟฟ้าสถานี', okLabel: 'ปกติ (True)', failLabel: 'ขัดข้อง (False)', icon: 'ph-lightning' }
+                { key: 'clean', label: 'ความสะอาด / กำจัดวัชพืชและแมลง', okLabel: 'ผ่าน (True)', failLabel: 'ไม่ผ่าน (False)', icon: 'ph-broom' }
             ];
+            if (flags.hasWL) {
+                defs.push({ key: 'calib_wl', label: 'สอบเทียบระดับน้ำ (WL)', okLabel: 'ผ่าน (True)', failLabel: 'ไม่ผ่าน (False)', icon: 'ph-waves' });
+            }
+            if (flags.hasR) {
+                defs.push({ key: 'calib_r', label: 'สอบเทียบน้ำฝน (R)', okLabel: 'ผ่าน (True)', failLabel: 'ไม่ผ่าน (False)', icon: 'ph-cloud-rain' });
+            }
+            defs.push({ key: 'power', label: 'ระบบไฟฟ้าสถานี', okLabel: 'ปกติ (True)', failLabel: 'ขัดข้อง (False)', icon: 'ph-lightning' });
+
             grid.innerHTML = defs.map(d => {
                 const isOk = standardChecks[d.key] !== 'False' && standardChecks[d.key] !== false;
                 return `
@@ -700,12 +761,15 @@
             const code = document.getElementById('stationSelect').value;
             const nameDisplay = document.getElementById('stationNameDisplay');
             if (code && currentStationMap[code]) {
-                nameDisplay.textContent = currentStationMap[code];
+                const flags = getCurrentStationFlags();
+                nameDisplay.textContent = `${currentStationMap[code]}  [${flags.type === 'NONE' ? 'สถานีพิเศษ' : flags.type}]`;
             } else if (code) {
-                nameDisplay.textContent = code;
+                const flags = getCurrentStationFlags();
+                nameDisplay.textContent = `${code}  [${flags.type === 'NONE' ? 'สถานีพิเศษ' : flags.type}]`;
             } else {
                 nameDisplay.textContent = 'กรุณาเลือกกลุ่มลุ่มน้ำและรหัสสถานี';
             }
+            renderStandardChecks();
         }
 
         async function fetchTorTasks() {
@@ -961,7 +1025,7 @@
             const period = document.getElementById('periodSelect').value;
             const basin = document.getElementById('basinSelect').value;
             const stationId = document.getElementById('stationSelect').value;
-            const stationName = document.getElementById('stationNameDisplay').textContent.trim();
+            const stationName = (currentStationMap[stationId] || stationId || '').trim();
             const committeeNote = document.getElementById('committeeNote').value.trim();
             const inspectorNote = document.getElementById('inspectorNote').value.trim();
             const lat = document.getElementById('latInput').value.trim();
@@ -980,7 +1044,19 @@
                 formData.append('station_name', stationName);
                 formData.append('mam_record_id', currentMamRecordId);
                 formData.append('evaluations', JSON.stringify(currentEvaluations));
-                formData.append('standard_checks', JSON.stringify(standardChecks));
+                const flags = getCurrentStationFlags();
+                const payloadStandardChecks = {
+                    clean: standardChecks.clean === 'False' || standardChecks.clean === false ? 'False' : 'True',
+                    calib_wl: flags.hasWL
+                        ? (standardChecks.calib_wl === 'False' || standardChecks.calib_wl === false ? 'False' : 'True')
+                        : 'N/A',
+                    calib_r: flags.hasR
+                        ? (standardChecks.calib_r === 'False' || standardChecks.calib_r === false ? 'False' : 'True')
+                        : 'N/A',
+                    power: standardChecks.power === 'False' || standardChecks.power === false ? 'False' : 'True',
+                    station_type: flags.type
+                };
+                formData.append('standard_checks', JSON.stringify(payloadStandardChecks));
                 formData.append('committee_note', committeeNote);
                 formData.append('inspector_note', inspectorNote);
                 formData.append('lat', lat);
