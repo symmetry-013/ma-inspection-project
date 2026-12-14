@@ -458,6 +458,125 @@ const OAuthToken = mongoose.model('OAuthToken', new mongoose.Schema({
     updatedAt: { type: Date, default: Date.now }
 }));
 
+const VALID_USER_ROLES = ['แอดมิน', 'กรรมการ', 'ตัวแทนกรรมการ'];
+const UserSchema = new mongoose.Schema({
+    username: { type: String, required: true, unique: true, trim: true },
+    passwordHash: { type: String, required: true },
+    fullName: { type: String, required: true, trim: true },
+    role: { type: String, enum: VALID_USER_ROLES, default: 'กรรมการ' },
+    allowedBasins: { type: [String], default: [] },
+    active: { type: Boolean, default: true }
+}, { timestamps: true });
+const User = mongoose.model('User', UserSchema);
+
+// ==========================================
+// ระบบเข้ารหัสรหัสผ่านและ Token ยืนยันตัวตน (Built-in Node crypto)
+// ==========================================
+const AUTH_TOKEN_SECRET = process.env.AUTH_TOKEN_SECRET || process.env.WEBHOOK_SECRET || ADMIN_KEY;
+const APP_LOGIN_USER = process.env.APP_LOGIN_USER || 'tele_app';
+const APP_LOGIN_PASS = process.env.APP_LOGIN_PASS || 'Rid_tele';
+
+function hashPassword(password) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+    return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+    if (!storedHash || !storedHash.includes(':')) return false;
+    const [salt, keyHex] = storedHash.split(':');
+    const keyBuf = Buffer.from(keyHex, 'hex');
+    const derivedBuf = crypto.scryptSync(String(password), salt, 64);
+    if (keyBuf.length !== derivedBuf.length) return false;
+    return crypto.timingSafeEqual(keyBuf, derivedBuf);
+}
+
+function signAuthToken(payloadObj) {
+    const payload = {
+        ...payloadObj,
+        iat: Date.now(),
+        exp: Date.now() + 30 * 24 * 60 * 60 * 1000 // 30 วัน
+    };
+    const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const sig = crypto.createHmac('sha256', AUTH_TOKEN_SECRET).update(encoded).digest('base64url');
+    return `${encoded}.${sig}`;
+}
+
+function verifyAuthToken(tokenStr) {
+    if (!tokenStr || typeof tokenStr !== 'string' || !tokenStr.includes('.')) return null;
+    const parts = tokenStr.split('.');
+    if (parts.length !== 2) return null;
+    const [encoded, sig] = parts;
+    const expectedSig = crypto.createHmac('sha256', AUTH_TOKEN_SECRET).update(encoded).digest('base64url');
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+    try {
+        const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+        if (!parsed || (parsed.exp && parsed.exp < Date.now())) return null;
+        return parsed;
+    } catch (e) {
+        return null;
+    }
+}
+
+function extractBearerToken(req) {
+    const auth = req.headers['authorization'] || '';
+    if (/^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, '').trim();
+    return req.headers['x-auth-token'] || '';
+}
+
+function formatUserProfile(userDoc) {
+    return {
+        id: String(userDoc._id),
+        username: userDoc.username,
+        fullName: userDoc.fullName,
+        role: userDoc.role,
+        allowedBasins: Array.isArray(userDoc.allowedBasins) ? userDoc.allowedBasins : [],
+        active: userDoc.active !== false,
+        createdAt: userDoc.createdAt,
+        updatedAt: userDoc.updatedAt
+    };
+}
+
+async function resolveSessionUser(req) {
+    const token = extractBearerToken(req);
+    const decoded = verifyAuthToken(token);
+    if (!decoded || !decoded.username) return null;
+    const dbUser = await User.findOne({ username: decoded.username }).lean();
+    if (dbUser) {
+        if (dbUser.active === false) return null;
+        return formatUserProfile(dbUser);
+    }
+    if (decoded.username === APP_LOGIN_USER && decoded.role === 'แอดมิน') {
+        return {
+            id: 'super_admin',
+            username: APP_LOGIN_USER,
+            fullName: 'ผู้ดูแลระบบหลัก (Admin)',
+            role: 'แอดมิน',
+            allowedBasins: ['ALL'],
+            active: true
+        };
+    }
+    return null;
+}
+
+async function requireAdmin(req, res, next) {
+    try {
+        const currentUser = await resolveSessionUser(req);
+        if (!currentUser) {
+            return res.status(401).json({ success: false, message: 'กรุณาเข้าสู่ระบบใหม่อีกครั้ง (Unauthorized)' });
+        }
+        if (currentUser.role !== 'แอดมิน') {
+            return res.status(403).json({ success: false, message: 'เฉพาะผู้ดูแลระบบ (แอดมิน) เท่านั้นที่สามารถจัดการสมาชิกและเปลี่ยนแปลงสิทธิ์ได้' });
+        }
+        req.currentUser = currentUser;
+        next();
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+}
+
 // ==========================================
 // 3. Google Drive API & OAuth2
 // ==========================================
@@ -500,6 +619,24 @@ async function saveRefreshToken(refreshToken) {
 }
 
 mongoose.connection.once('open', async () => {
+    // สร้างบัญชีแอดมินเริ่มต้นอัตโนมัติ (ถ้ายังไม่มีในฐานข้อมูล)
+    try {
+        const existingAdmin = await User.findOne({ username: APP_LOGIN_USER }).lean();
+        if (!existingAdmin) {
+            await User.create({
+                username: APP_LOGIN_USER,
+                passwordHash: hashPassword(APP_LOGIN_PASS),
+                fullName: 'ผู้ดูแลระบบหลัก (Admin)',
+                role: 'แอดมิน',
+                allowedBasins: ['ALL'],
+                active: true
+            });
+            console.log(`✅ สร้างบัญชีแอดมินเริ่มต้น (${APP_LOGIN_USER}) ใน MongoDB เรียบร้อยแล้ว`);
+        }
+    } catch (e) {
+        console.error('❌ สร้างบัญชีแอดมินเริ่มต้นไม่สำเร็จ:', e.message);
+    }
+
     if (process.env.GOOGLE_REFRESH_TOKEN) {
         applyRefreshToken(process.env.GOOGLE_REFRESH_TOKEN);
         console.log('✅ Google Drive: ใช้ Refresh Token จาก Environment');
@@ -553,24 +690,220 @@ app.get('/auth/google/callback', async (req, res) => {
 });
 
 // ==========================================
-// 4. API: ล็อกอินใช้งานระบบ (สำหรับกรรมการ)
+// 4. API: ล็อกอินใช้งานระบบ และจัดการสมาชิก (เฉพาะแอดมิน)
 // ==========================================
-const APP_LOGIN_USER = process.env.APP_LOGIN_USER || 'tele_app';
-const APP_LOGIN_PASS = process.env.APP_LOGIN_PASS || 'Rid_tele';
+app.post('/api/login', async (req, res) => {
+    try {
+        const rawUser = String((req.body && req.body.username) || '').trim();
+        const rawPass = String((req.body && req.body.password) || '');
+        if (!rawUser || !rawPass) {
+            return res.status(400).json({ success: false, message: 'กรุณากรอกชื่อผู้ใช้งานและรหัสผ่าน' });
+        }
 
-app.post('/api/login', (req, res) => {
-    const { username, password } = req.body || {};
-    if (String(username).trim() === APP_LOGIN_USER && String(password) === APP_LOGIN_PASS) {
+        const dbUser = await User.findOne({ username: rawUser }).lean();
+        if (dbUser) {
+            if (dbUser.active === false) {
+                return res.status(403).json({ success: false, message: 'บัญชีนี้ถูกระงับการใช้งาน กรุณาติดต่อแอดมิน' });
+            }
+            if (verifyPassword(rawPass, dbUser.passwordHash)) {
+                const profile = formatUserProfile(dbUser);
+                const token = signAuthToken({
+                    id: profile.id,
+                    username: profile.username,
+                    role: profile.role
+                });
+                return res.status(200).json({
+                    success: true,
+                    message: 'เข้าสู่ระบบสำเร็จ',
+                    user: profile.username,
+                    token,
+                    profile
+                });
+            }
+            return res.status(401).json({ success: false, message: 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง' });
+        }
+
+        // กรณีบัญชีแอดมินเริ่มต้น (Fallback หากยังไม่ได้ Seed)
+        if (rawUser === APP_LOGIN_USER && rawPass === APP_LOGIN_PASS) {
+            const profile = {
+                id: 'super_admin',
+                username: APP_LOGIN_USER,
+                fullName: 'ผู้ดูแลระบบหลัก (Admin)',
+                role: 'แอดมิน',
+                allowedBasins: ['ALL'],
+                active: true
+            };
+            const token = signAuthToken({ id: profile.id, username: profile.username, role: profile.role });
+            return res.status(200).json({
+                success: true,
+                message: 'เข้าสู่ระบบสำเร็จ',
+                user: profile.username,
+                token,
+                profile
+            });
+        }
+
+        return res.status(401).json({
+            success: false,
+            message: 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง'
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// ดึงข้อมูลสิทธิ์ล่าสุดของผู้ใช้งานที่ล็อกอินอยู่
+app.get('/api/me', async (req, res) => {
+    try {
+        const currentUser = await resolveSessionUser(req);
+        if (!currentUser) {
+            return res.status(401).json({ success: false, message: 'Session หมดอายุหรือไม่ถูกต้อง' });
+        }
+        return res.status(200).json({ success: true, profile: currentUser });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// รายชื่อสมาชิกทั้งหมด (เฉพาะแอดมิน)
+app.get('/api/admin/users', requireAdmin, async (req, res) => {
+    try {
+        const users = await User.find().sort({ createdAt: -1 }).lean();
         return res.status(200).json({
             success: true,
-            message: 'เข้าสู่ระบบสำเร็จ',
-            user: APP_LOGIN_USER
+            count: users.length,
+            data: users.map(formatUserProfile)
         });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
     }
-    return res.status(401).json({
-        success: false,
-        message: 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง'
-    });
+});
+
+// เพิ่มสมาชิกใหม่ (เฉพาะแอดมิน)
+app.post('/api/admin/users', requireAdmin, async (req, res) => {
+    try {
+        const { username, password, fullName, role, allowedBasins } = req.body || {};
+        const cleanUsername = String(username || '').trim();
+        const cleanFullName = String(fullName || '').trim();
+        const cleanPass = String(password || '');
+        const cleanRole = VALID_USER_ROLES.includes(role) ? role : 'กรรมการ';
+
+        if (!cleanUsername || !cleanPass || !cleanFullName) {
+            return res.status(400).json({ success: false, message: 'กรุณากรอกชื่อผู้ใช้งาน (User), รหัสผ่าน และชื่อ-นามสกุล ให้ครบถ้วน' });
+        }
+        if (cleanUsername.length < 3 || /\s/.test(cleanUsername)) {
+            return res.status(400).json({ success: false, message: 'ชื่อผู้ใช้งานต้องมีอย่างน้อย 3 ตัวอักษร และห้ามมีช่องว่าง' });
+        }
+        if (cleanPass.length < 4) {
+            return res.status(400).json({ success: false, message: 'รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร' });
+        }
+
+        const exists = await User.findOne({ username: cleanUsername }).lean();
+        if (exists) {
+            return res.status(409).json({ success: false, message: `ชื่อผู้ใช้งาน "${cleanUsername}" มีอยู่ในระบบแล้ว` });
+        }
+
+        const basinsArr = Array.isArray(allowedBasins)
+            ? [...new Set(allowedBasins.map(b => String(b).trim()).filter(Boolean))]
+            : [];
+        const finalBasins = (cleanRole === 'แอดมิน' && basinsArr.length === 0) ? ['ALL'] : basinsArr;
+
+        const created = await User.create({
+            username: cleanUsername,
+            passwordHash: hashPassword(cleanPass),
+            fullName: cleanFullName,
+            role: cleanRole,
+            allowedBasins: finalBasins,
+            active: true
+        });
+
+        return res.status(201).json({
+            success: true,
+            message: `เพิ่มสมาชิก "${cleanFullName}" (${cleanUsername}) เรียบร้อยแล้ว`,
+            data: formatUserProfile(created)
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// แก้ไขข้อมูล / เปลี่ยนแปลงสิทธิ์สมาชิก (เฉพาะแอดมิน)
+app.put('/api/admin/users/:id', requireAdmin, async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { fullName, password, role, allowedBasins, active } = req.body || {};
+
+        const targetUser = await User.findById(id);
+        if (!targetUser) {
+            return res.status(404).json({ success: false, message: 'ไม่พบข้อมูลสมาชิกที่ต้องการแก้ไข' });
+        }
+
+        const nextRole = (role && VALID_USER_ROLES.includes(role)) ? role : targetUser.role;
+        const nextActive = (typeof active === 'boolean') ? active : targetUser.active;
+
+        // ป้องกันการลดสิทธิ์หรือระงับบัญชีแอดมินคนสุดท้ายในระบบ
+        if (targetUser.role === 'แอดมิน' && (nextRole !== 'แอดมิน' || nextActive === false)) {
+            const otherAdmins = await User.countDocuments({ _id: { $ne: targetUser._id }, role: 'แอดมิน', active: { $ne: false } });
+            if (otherAdmins === 0) {
+                return res.status(400).json({ success: false, message: 'ไม่สามารถเปลี่ยนสถานะหรือระงับบัญชีแอดมินคนสุดท้ายของระบบได้' });
+            }
+        }
+
+        if (fullName !== undefined && String(fullName).trim() !== '') {
+            targetUser.fullName = String(fullName).trim();
+        }
+        targetUser.role = nextRole;
+        targetUser.active = nextActive;
+
+        if (Array.isArray(allowedBasins)) {
+            const basinsArr = [...new Set(allowedBasins.map(b => String(b).trim()).filter(Boolean))];
+            targetUser.allowedBasins = (nextRole === 'แอดมิน' && basinsArr.length === 0) ? ['ALL'] : basinsArr;
+        }
+
+        if (password && String(password).trim() !== '') {
+            if (String(password).length < 4) {
+                return res.status(400).json({ success: false, message: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร' });
+            }
+            targetUser.passwordHash = hashPassword(String(password));
+        }
+
+        await targetUser.save();
+        return res.status(200).json({
+            success: true,
+            message: `อัปเดตข้อมูลและสิทธิ์ของ "${targetUser.fullName}" เรียบร้อยแล้ว`,
+            data: formatUserProfile(targetUser)
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// ลบสมาชิก (เฉพาะแอดมิน)
+app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
+    try {
+        const { id } = req.params;
+        const targetUser = await User.findById(id);
+        if (!targetUser) {
+            return res.status(404).json({ success: false, message: 'ไม่พบข้อมูลสมาชิกที่ต้องการลบ' });
+        }
+        if (targetUser.username === req.currentUser.username) {
+            return res.status(400).json({ success: false, message: 'ไม่สามารถลบบัญชีที่กำลังใช้งานอยู่ได้' });
+        }
+        if (targetUser.role === 'แอดมิน') {
+            const otherAdmins = await User.countDocuments({ _id: { $ne: targetUser._id }, role: 'แอดมิน', active: { $ne: false } });
+            if (otherAdmins === 0) {
+                return res.status(400).json({ success: false, message: 'ไม่สามารถลบแอดมินคนสุดท้ายของระบบได้' });
+            }
+        }
+
+        await User.deleteOne({ _id: targetUser._id });
+        return res.status(200).json({
+            success: true,
+            message: `ลบสมาชิก "${targetUser.fullName}" (${targetUser.username}) เรียบร้อยแล้ว`
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
 });
 
 // ==========================================

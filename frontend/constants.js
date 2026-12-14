@@ -50,3 +50,39 @@ function escapeHtml(unsafe) {
          .replace(/"/g, "&quot;")
          .replace(/'/g, "&#039;");
 }
+
+// =========================================================================
+// ระบบจำกัดสิทธิ์กลุ่มลุ่มน้ำตามบัญชีผู้ใช้งาน (เฉพาะแอดมินเห็นทุกลุ่มน้ำและแก้ไขสิทธิ์ได้)
+// =========================================================================
+(function applyUserBasinPermissions() {
+    if (typeof window === 'undefined') return;
+    window.ALL_BASINS = [...hardcodedBasins];
+
+    window.getCurrentAuthUser = function () {
+        try {
+            const raw = localStorage.getItem('rid_tele_auth_session') || sessionStorage.getItem('rid_tele_auth_session');
+            if (!raw) return null;
+            return JSON.parse(raw);
+        } catch (e) {
+            return null;
+        }
+    };
+
+    const user = window.getCurrentAuthUser();
+    if (!user || !user.authenticated) return;
+    if (user.role === 'แอดมิน') return;
+
+    const allowed = Array.isArray(user.allowedBasins) ? user.allowedBasins : [];
+    if (allowed.includes('ALL')) return;
+
+    const allowedSet = new Set(allowed);
+    const filteredBasins = hardcodedBasins.filter(b => allowedSet.has(b));
+    hardcodedBasins.length = 0;
+    filteredBasins.forEach(b => hardcodedBasins.push(b));
+
+    Object.keys(stationsData).forEach(bKey => {
+        if (!allowedSet.has(bKey)) {
+            delete stationsData[bKey];
+        }
+    });
+})();

@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>จัดการสมาชิกและสิทธิ์การใช้งาน (เฉพาะแอดมิน)</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Fonts: Prompt -->
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <!-- ข้อมูลกลุ่มลุ่มน้ำส่วนกลาง -->
+    <script src="constants.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Prompt', 'sans-serif'] }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #fffbeb;
+            color: #334155;
+            background-image: radial-gradient(#fde047 1.5px, transparent 1.5px);
+            background-size: 24px 24px;
+        }
+        .puffy-container {
+            background-color: #ffffff;
+            border-radius: 28px;
+            border: 4px solid #f8fafc;
+            box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05), 0 8px 10px -6px rgba(0,0,0,0.01);
+        }
+        .puffy-input {
+            background-color: #f8fafc;
+            border: 2px solid #e2e8f0;
+            color: #334155;
+            transition: all 0.2s ease;
+            font-weight: 600;
+        }
+        .puffy-input:focus {
+            outline: none;
+            border-color: #6366f1;
+            background-color: #ffffff;
+            box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
+        }
+        .puffy-input:disabled {
+            background-color: #f1f5f9;
+            color: #94a3b8;
+            cursor: not-allowed;
+        }
+        .btn-puffy-indigo {
+            background-color: #6366f1;
+            color: white;
+            border-radius: 16px;
+            box-shadow: 0 6px 0 #4338ca;
+            transition: all 0.1s ease;
+        }
+        .btn-puffy-indigo:active:not(:disabled) { transform: translateY(6px); box-shadow: 0 0px 0 #4338ca; }
+        .btn-puffy-indigo:disabled { background-color: #94a3b8; box-shadow: 0 6px 0 #64748b; cursor: not-allowed; opacity: 0.7; }
+
+        .basin-chip {
+            cursor: pointer;
+            user-select: none;
+            transition: all 0.15s ease;
+        }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col pb-12">
+
+    <!-- Header -->
+    <header class="bg-white/95 backdrop-blur-md border-b-4 border-indigo-100 sticky top-0 z-40 py-3.5 shadow-sm">
+        <div class="container mx-auto px-4 flex justify-between items-center max-w-6xl">
+            <div class="flex items-center space-x-3 md:space-x-4">
+                <a href="index.html" class="w-11 h-11 md:w-12 md:h-12 rounded-2xl bg-white border-2 border-slate-200 flex items-center justify-center text-slate-500 hover:text-indigo-600 hover:border-indigo-200 transition-all shadow-sm active:translate-y-1 shrink-0">
+                    <i class="ph-bold ph-caret-left text-2xl"></i>
+                </a>
+                <div class="hidden sm:flex w-12 h-12 rounded-2xl bg-indigo-100 border-2 border-indigo-300 items-center justify-center shadow-sm shrink-0">
+                    <i class="ph-fill ph-users-three text-indigo-600 text-2xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-base md:text-2xl font-extrabold text-slate-800 tracking-tight">
+                        จัดการสมาชิก <span class="text-indigo-600">(เฉพาะแอดมิน)</span>
+                    </h1>
+                    <p class="text-[11px] md:text-xs font-bold text-slate-400">
+                        เพิ่มสมาชิก กำหนดบทบาท และเปลี่ยนแปลงสิทธิ์การใช้งานแต่ละกลุ่มลุ่มน้ำ
+                    </p>
+                </div>
+            </div>
+            <div id="adminBadge" class="hidden sm:inline-flex items-center gap-1.5 text-xs font-extrabold bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-xl border border-indigo-200">
+                <i class="ph-fill ph-shield-star text-base"></i>
+                <span id="adminDisplayName">แอดมิน</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- หน้าแจ้งเตือนกรณีไม่ใช่แอดมิน -->
+    <main id="accessDeniedView" class="hidden container mx-auto px-4 py-16 max-w-lg flex-grow flex items-center justify-center">
+        <div class="puffy-container p-8 text-center border-t-8 border-t-rose-500 w-full">
+            <div class="w-16 h-16 rounded-3xl bg-rose-100 text-rose-500 flex items-center justify-center mx-auto mb-4 text-4xl">
+                <i class="ph-fill ph-lock-key"></i>
+            </div>
+            <h2 class="text-xl font-black text-slate-800 mb-2">ไม่มีสิทธิ์เข้าถึงหน้านี้</h2>
+            <p id="accessDeniedMsg" class="text-xs md:text-sm font-bold text-slate-500 mb-6">
+                เฉพาะผู้ใช้งานที่มีสถานะ "แอดมิน" เท่านั้นที่สามารถเพิ่มสมาชิกและเปลี่ยนแปลงสิทธิ์ลุ่มน้ำได้
+            </p>
+            <a href="index.html" class="inline-flex items-center justify-center gap-2 bg-rose-500 hover:bg-rose-600 text-white font-extrabold px-6 py-3 rounded-2xl transition-all shadow">
+                <i class="ph-bold ph-house"></i> กลับสู่หน้าหลัก
+            </a>
+        </div>
+    </main>
+
+    <!-- เนื้อหาหลักสำหรับแอดมิน -->
+    <main id="adminMainView" class="hidden container mx-auto px-4 py-6 max-w-6xl flex-grow space-y-6">
+
+        <!-- การ์ดสถิติสมาชิก -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-2xl shrink-0"><i class="ph-fill ph-users"></i></div>
+                <div>
+                    <span class="block text-[10px] font-bold text-slate-400">สมาชิกทั้งหมด</span>
+                    <span id="statAllUsers" class="block text-xl font-black text-slate-800">0</span>
+                </div>
+            </div>
+            <div class="bg-white border-2 border-rose-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center text-2xl shrink-0"><i class="ph-fill ph-shield-star"></i></div>
+                <div>
+                    <span class="block text-[10px] font-bold text-rose-400">แอดมิน</span>
+                    <span id="statAdminCount" class="block text-xl font-black text-rose-600">0</span>
+                </div>
+            </div>
+            <div class="bg-white border-2 border-emerald-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-2xl shrink-0"><i class="ph-fill ph-user-check"></i></div>
+                <div>
+                    <span class="block text-[10px] font-bold text-emerald-500">กรรมการ</span>
+                    <span id="statCommitteeCount" class="block text-xl font-black text-emerald-600">0</span>
+                </div>
+            </div>
+            <div class="bg-white border-2 border-sky-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center text-2xl shrink-0"><i class="ph-fill ph-user-circle"></i></div>
+                <div>
+                    <span class="block text-[10px] font-bold text-sky-500">ตัวแทนกรรมการ</span>
+                    <span id="statRepCount" class="block text-xl font-black text-sky-600">0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- ฟอร์มเพิ่ม / แก้ไขสมาชิก -->
+        <div id="userFormCard" class="puffy-container p-5 md:p-8 border-t-8 border-t-indigo-500">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-slate-100 pb-3 mb-5">
+                <h2 id="formTitle" class="text-base md:text-lg font-extrabold text-slate-800 flex items-center gap-2">
+                    <i class="ph-fill ph-user-plus text-indigo-600 text-xl"></i> เพิ่มสมาชิกใหม่
+                </h2>
+                <button type="button" id="btnCancelEdit" onclick="resetForm()" class="hidden text-xs font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-600 px-3.5 py-1.5 rounded-xl border border-slate-300 transition-all">
+                    <i class="ph-bold ph-x"></i> ยกเลิกการแก้ไข
+                </button>
+            </div>
+
+            <form id="memberForm" onsubmit="handleSaveMember(event)" class="space-y-5">
+                <input type="hidden" id="editingUserId" value="">
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <!-- 1. User -->
+                    <div>
+                        <label class="text-xs font-extrabold text-slate-600 block mb-1.5">
+                            ชื่อผู้ใช้งาน (User) <span class="text-rose-500">*</span>
+                        </label>
+                        <input type="text" id="inputUsername" required placeholder="เช่น somchai01" autocomplete="off"
+                               class="w-full p-3 text-sm rounded-xl puffy-input">
+                    </div>
+
+                    <!-- 2. Password -->
+                    <div>
+                        <label class="text-xs font-extrabold text-slate-600 block mb-1.5">
+                            รหัสผ่าน (Password) <span id="passRequiredStar" class="text-rose-500">*</span>
+                        </label>
+                        <div class="relative">
+                            <input type="password" id="inputPassword" placeholder="อย่างน้อย 4 ตัวอักษร" autocomplete="new-password"
+                                   class="w-full p-3 pr-10 text-sm rounded-xl puffy-input">
+                            <button type="button" onclick="toggleInputPassword()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-600">
+                                <i id="passEyeIcon" class="ph-bold ph-eye text-lg"></i>
+                            </button>
+                        </div>
+                        <p id="passEditHint" class="hidden text-[10px] font-bold text-slate-400 mt-1">เว้นว่างไว้หากไม่ต้องการเปลี่ยนรหัสผ่าน</p>
+                    </div>
+
+                    <!-- 3. ชื่อ-นามสกุล -->
+                    <div>
+                        <label class="text-xs font-extrabold text-slate-600 block mb-1.5">
+                            ชื่อ-นามสกุล <span class="text-rose-500">*</span>
+                        </label>
+                        <input type="text" id="inputFullName" required placeholder="เช่น นายสมชาย ใจดี"
+                               class="w-full p-3 text-sm rounded-xl puffy-input">
+                    </div>
+
+                    <!-- 4. สถานะ -->
+                    <div>
+                        <label class="text-xs font-extrabold text-slate-600 block mb-1.5">
+                            สถานะผู้ใช้งาน <span class="text-rose-500">*</span>
+                        </label>
+                        <select id="inputRole" onchange="onRoleChange()" class="w-full p-3 text-sm rounded-xl puffy-input">
+                            <option value="กรรมการ">กรรมการ</option>
+                            <option value="ตัวแทนกรรมการ">ตัวแทนกรรมการ</option>
+                            <option value="แอดมิน">แอดมิน</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 5. สิทธิ์กลุ่มลุ่มน้ำ (เลือกได้หลายลุ่ม) -->
+                <div class="bg-slate-50 p-4 md:p-5 rounded-2xl border-2 border-slate-200">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <label class="text-xs md:text-sm font-extrabold text-slate-700 flex items-center gap-1.5">
+                                <i class="ph-fill ph-waves text-indigo-500 text-lg"></i>
+                                สิทธิ์การเข้าใช้งานกลุ่มลุ่มน้ำ (เลือกได้หลายกลุ่มลุ่มน้ำ)
+                            </label>
+                            <p class="text-[11px] font-semibold text-slate-400 mt-0.5">
+                                เลือกแล้ว: <span id="selectedBasinCount" class="font-extrabold text-indigo-600">0</span> กลุ่มลุ่มน้ำ
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" onclick="selectAllBasins(true)"
+                                    class="text-xs font-extrabold bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white px-3 py-1.5 rounded-xl border border-indigo-200 transition-all">
+                                <i class="ph-bold ph-checks"></i> เลือกทุกลุ่มน้ำ
+                            </button>
+                            <button type="button" onclick="selectAllBasins(false)"
+                                    class="text-xs font-extrabold bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 px-3 py-1.5 rounded-xl border border-slate-200 transition-all">
+                                <i class="ph-bold ph-x"></i> ล้างทั้งหมด
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="basinsCheckboxGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2"></div>
+                </div>
+
+                <!-- แถบข้อความแจ้งเตือน -->
+                <div id="formAlert" class="hidden p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2"></div>
+
+                <button type="submit" id="btnSubmitMember" class="btn-puffy-indigo w-full py-3.5 font-extrabold text-sm md:text-base flex items-center justify-center gap-2">
+                    <i class="ph-bold ph-floppy-disk text-xl"></i> <span id="btnSubmitLabel">บันทึกเพิ่มสมาชิก</span>
+                </button>
+            </form>
+        </div>
+
+        <!-- ตารางรายชื่อสมาชิกทั้งหมด -->
+        <div class="puffy-container p-5 md:p-8 border-t-8 border-t-emerald-400">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-2 border-slate-100 pb-4 mb-5">
+                <h2 class="text-base md:text-lg font-extrabold text-slate-800 flex items-center gap-2">
+                    <i class="ph-fill ph-address-book text-emerald-500 text-xl"></i> รายชื่อสมาชิกในระบบ
+                </h2>
+                <div class="flex flex-wrap items-center gap-2">
+                    <input type="text" id="searchMemberInput" oninput="renderUsersList()" placeholder="ค้นหาชื่อ / User..."
+                           class="p-2.5 text-xs rounded-xl puffy-input w-44 sm:w-52">
+                    <select id="filterRoleSelect" onchange="renderUsersList()" class="p-2.5 text-xs rounded-xl puffy-input">
+                        <option value="all">ทุกสถานะ</option>
+                        <option value="แอดมิน">แอดมิน</option>
+                        <option value="กรรมการ">กรรมการ</option>
+                        <option value="ตัวแทนกรรมการ">ตัวแทนกรรมการ</option>
+                    </select>
+                    <button type="button" onclick="loadUsers()" title="รีเฟรช"
+                            class="p-2.5 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border border-slate-200 transition-all">
+                        <i class="ph-bold ph-arrows-clockwise text-base"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div id="usersListContainer" class="space-y-3">
+                <div class="py-12 text-center text-indigo-500">
+                    <i class="ph-bold ph-spinner animate-spin text-4xl mb-2"></i>
+                    <p class="font-bold text-sm">กำลังโหลดรายชื่อสมาชิก...</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const AUTH_STORAGE_KEY = 'rid_tele_auth_session';
+        const isLocalPcDev = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+                             && (window.location.port === '3000' || window.location.port === '5000');
+        const API_BASE = isLocalPcDev ? '' : 'https://ma-inspection-project.onrender.com';
+
+        const ALL_BASINS_LIST = (typeof window.ALL_BASINS !== 'undefined' && Array.isArray(window.ALL_BASINS))
+            ? window.ALL_BASINS
+            : ((typeof hardcodedBasins !== 'undefined' && Array.isArray(hardcodedBasins)) ? hardcodedBasins : []);
+
+        let authToken = '';
+        let currentAdminProfile = null;
+        let allUsers = [];
+        let selectedBasinsSet = new Set();
+
+        const safeEscape = (str) => {
+            if (typeof escapeHtml === 'function') return escapeHtml(str);
+            return String(str || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        };
+
+        function getStoredSession() {
+            const raw = localStorage.getItem(AUTH_STORAGE_KEY) || sessionStorage.getItem(AUTH_STORAGE_KEY);
+            if (!raw) return null;
+            try { return JSON.parse(raw); } catch (e) { return null; }
+        }
+
+        function showAccessDenied(msg) {
+            document.getElementById('adminMainView').classList.add('hidden');
+            document.getElementById('accessDeniedView').classList.remove('hidden');
+            if (msg) document.getElementById('accessDeniedMsg').textContent = msg;
+        }
+
+        window.onload = async () => {
+            const session = getStoredSession();
+            if (!session || !session.authenticated || !session.token) {
+                showAccessDenied('กรุณาเข้าสู่ระบบด้วยบัญชีแอดมินที่หน้าหลักก่อนครับ');
+                return;
+            }
+            authToken = session.token;
+
+            try {
+                const res = await fetch(`${API_BASE}/api/me`, {
+                    headers: { 'Authorization': `Bearer ${authToken}`, 'Accept': 'application/json' }
+                });
+                const ct = res.headers.get('content-type') || '';
+                if (!res.ok || !ct.includes('application/json')) {
+                    showAccessDenied('Session หมดอายุหรือไม่ถูกต้อง กรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่ด้วยบัญชีแอดมิน');
+                    return;
+                }
+                const data = await res.json();
+                if (!data.success || !data.profile || data.profile.role !== 'แอดมิน') {
+                    showAccessDenied('เฉพาะผู้ใช้งานที่มีสถานะ "แอดมิน" เท่านั้นที่สามารถจัดการสมาชิกและเปลี่ยนแปลงสิทธิ์ได้');
+                    return;
+                }
+
+                currentAdminProfile = data.profile;
+                document.getElementById('adminDisplayName').textContent = `${data.profile.fullName} (แอดมิน)`;
+                document.getElementById('adminBadge').classList.remove('hidden');
+                document.getElementById('adminMainView').classList.remove('hidden');
+
+                renderBasinCheckboxes();
+                loadUsers();
+            } catch (e) {
+                showAccessDenied('ไม่สามารถตรวจสอบสิทธิ์กับเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');
+            }
+        };
+
+        function toggleInputPassword() {
+            const inp = document.getElementById('inputPassword');
+            const eye = document.getElementById('passEyeIcon');
+            if (inp.type === 'password') {
+                inp.type = 'text';
+                eye.classList.replace('ph-eye', 'ph-eye-slash');
+            } else {
+                inp.type = 'password';
+                eye.classList.replace('ph-eye-slash', 'ph-eye');
+            }
+        }
+
+        function onRoleChange() {
+            const role = document.getElementById('inputRole').value;
+            if (role === 'แอดมิน' && selectedBasinsSet.size === 0) {
+                selectAllBasins(true);
+            }
+        }
+
+        function renderBasinCheckboxes() {
+            const grid = document.getElementById('basinsCheckboxGrid');
+            grid.innerHTML = ALL_BASINS_LIST.map(b => {
+                const checked = selectedBasinsSet.has(b);
+                return `
+                <label onclick="toggleBasin('${safeEscape(b)}')"
+                       class="basin-chip flex items-center gap-2 p-2.5 rounded-xl border-2 text-xs font-bold ${checked ? 'bg-indigo-500 text-white border-indigo-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'}">
+                    <i class="ph-bold ${checked ? 'ph-check-square text-white' : 'ph-square text-slate-300'} text-base shrink-0"></i>
+                    <span class="truncate">${safeEscape(b)}</span>
+                </label>`;
+            }).join('');
+            document.getElementById('selectedBasinCount').textContent =
+                selectedBasinsSet.size === ALL_BASINS_LIST.length && ALL_BASINS_LIST.length > 0
+                    ? `ทุกลุ่มน้ำ (${ALL_BASINS_LIST.length})`
+                    : selectedBasinsSet.size;
+        }
+
+        function toggleBasin(basinName) {
+            if (selectedBasinsSet.has(basinName)) selectedBasinsSet.delete(basinName);
+            else selectedBasinsSet.add(basinName);
+            renderBasinCheckboxes();
+        }
+
+        function selectAllBasins(checked) {
+            selectedBasinsSet.clear();
+            if (checked) {
+                ALL_BASINS_LIST.forEach(b => selectedBasinsSet.add(b));
+            }
+            renderBasinCheckboxes();
+        }
+
+        function showFormAlert(type, message) {
+            const box = document.getElementById('formAlert');
+            box.classList.remove('hidden', 'bg-emerald-50', 'border-emerald-200', 'text-emerald-700', 'bg-rose-50', 'border-rose-200', 'text-rose-700');
+            if (type === 'success') {
+                box.classList.add('bg-emerald-50', 'border-2', 'border-emerald-200', 'text-emerald-700');
+                box.innerHTML = `<i class="ph-fill ph-check-circle text-lg shrink-0"></i><span>${safeEscape(message)}</span>`;
+            } else {
+                box.classList.add('bg-rose-50', 'border-2', 'border-rose-200', 'text-rose-700');
+                box.innerHTML = `<i class="ph-fill ph-warning-circle text-lg shrink-0"></i><span>${safeEscape(message)}</span>`;
+            }
+        }
+
+        function resetForm() {
+            document.getElementById('editingUserId').value = '';
+            document.getElementById('inputUsername').value = '';
+            document.getElementById('inputUsername').disabled = false;
+            document.getElementById('inputPassword').value = '';
+            document.getElementById('inputPassword').required = true;
+            document.getElementById('passRequiredStar').classList.remove('hidden');
+            document.getElementById('passEditHint').classList.add('hidden');
+            document.getElementById('inputFullName').value = '';
+            document.getElementById('inputRole').value = 'กรรมการ';
+            selectedBasinsSet.clear();
+            renderBasinCheckboxes();
+
+            document.getElementById('formTitle').innerHTML = '<i class="ph-fill ph-user-plus text-indigo-600 text-xl"></i> เพิ่มสมาชิกใหม่';
+            document.getElementById('btnSubmitLabel').textContent = 'บันทึกเพิ่มสมาชิก';
+            document.getElementById('btnCancelEdit').classList.add('hidden');
+            document.getElementById('formAlert').classList.add('hidden');
+        }
+
+        function startEditUser(userId) {
+            const u = allUsers.find(x => x.id === userId);
+            if (!u) return;
+
+            document.getElementById('editingUserId').value = u.id;
+            document.getElementById('inputUsername').value = u.username;
+            document.getElementById('inputUsername').disabled = true;
+            document.getElementById('inputPassword').value = '';
+            document.getElementById('inputPassword').required = false;
+            document.getElementById('passRequiredStar').classList.add('hidden');
+            document.getElementById('passEditHint').classList.remove('hidden');
+            document.getElementById('inputFullName').value = u.fullName;
+            document.getElementById('inputRole').value = u.role || 'กรรมการ';
+
+            selectedBasinsSet.clear();
+            const uBasins = Array.isArray(u.allowedBasins) ? u.allowedBasins : [];
+            if (uBasins.includes('ALL')) {
+                ALL_BASINS_LIST.forEach(b => selectedBasinsSet.add(b));
+            } else {
+                uBasins.forEach(b => selectedBasinsSet.add(b));
+            }
+            renderBasinCheckboxes();
+
+            document.getElementById('formTitle').innerHTML = `<i class="ph-fill ph-pencil-simple text-amber-500 text-xl"></i> แก้ไขข้อมูลและสิทธิ์: ${safeEscape(u.fullName)} (${safeEscape(u.username)})`;
+            document.getElementById('btnSubmitLabel').textContent = 'บันทึกการเปลี่ยนแปลงสิทธิ์';
+            document.getElementById('btnCancelEdit').classList.remove('hidden');
+            document.getElementById('formAlert').classList.add('hidden');
+            document.getElementById('userFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        async function handleSaveMember(e) {
+            e.preventDefault();
+            const editingId = document.getElementById('editingUserId').value.trim();
+            const username = document.getElementById('inputUsername').value.trim();
+            const password = document.getElementById('inputPassword').value;
+            const fullName = document.getElementById('inputFullName').value.trim();
+            const role = document.getElementById('inputRole').value;
+            const btn = document.getElementById('btnSubmitMember');
+
+            if (!editingId && (!username || !password || !fullName)) {
+                showFormAlert('error', 'กรุณากรอกข้อมูล User, Password และชื่อ-นามสกุลให้ครบถ้วน');
+                return;
+            }
+            if (role !== 'แอดมิน' && selectedBasinsSet.size === 0) {
+                showFormAlert('error', 'กรุณาเลือกสิทธิ์กลุ่มลุ่มน้ำอย่างน้อย 1 กลุ่มลุ่มน้ำครับ');
+                return;
+            }
+
+            const allowedBasins = (selectedBasinsSet.size === ALL_BASINS_LIST.length && ALL_BASINS_LIST.length > 0)
+                ? ['ALL']
+                : Array.from(selectedBasinsSet);
+
+            btn.disabled = true;
+            try {
+                const isEdit = Boolean(editingId);
+                const url = isEdit ? `${API_BASE}/api/admin/users/${encodeURIComponent(editingId)}` : `${API_BASE}/api/admin/users`;
+                const method = isEdit ? 'PUT' : 'POST';
+                const payload = isEdit
+                    ? { fullName, role, allowedBasins, ...(password ? { password } : {}) }
+                    : { username, password, fullName, role, allowedBasins };
+
+                const res = await fetch(url, {
+                    method,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await res.json();
+                if (!res.ok || !result.success) {
+                    throw new Error(result.message || 'บันทึกข้อมูลไม่สำเร็จ');
+                }
+
+                resetForm();
+                showFormAlert('success', result.message || 'บันทึกข้อมูลสำเร็จ');
+                loadUsers();
+            } catch (err) {
+                showFormAlert('error', err.message);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function deleteUser(userId, fullName, username) {
+            if (!confirm(`ยืนยันการลบสมาชิก "${fullName}" (${username}) ออกจากระบบใช่หรือไม่?`)) return;
+            try {
+                const res = await fetch(`${API_BASE}/api/admin/users/${encodeURIComponent(userId)}`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    }
+                });
+                const result = await res.json();
+                if (!res.ok || !result.success) {
+                    throw new Error(result.message || 'ลบสมาชิกไม่สำเร็จ');
+                }
+                showFormAlert('success', result.message);
+                loadUsers();
+            } catch (err) {
+                alert('❌ ' + err.message);
+            }
+        }
+
+        async function loadUsers() {
+            const container = document.getElementById('usersListContainer');
+            try {
+                const res = await fetch(`${API_BASE}/api/admin/users`, {
+                    headers: {
+                        'Accept': 'application/json',
+                        'Authorization': `Bearer ${authToken}`
+                    }
+                });
+                const result = await res.json();
+                if (!res.ok || !result.success) {
+                    throw new Error(result.message || 'ไม่สามารถโหลดรายชื่อสมาชิกได้');
+                }
+                allUsers = Array.isArray(result.data) ? result.data : [];
+                updateStats();
+                renderUsersList();
+            } catch (err) {
+                container.innerHTML = `<div class="p-6 text-center text-rose-600 font-bold bg-rose-50 rounded-2xl border border-rose-200">${safeEscape(err.message)}</div>`;
+            }
+        }
+
+        function updateStats() {
+            document.getElementById('statAllUsers').textContent = allUsers.length;
+            document.getElementById('statAdminCount').textContent = allUsers.filter(u => u.role === 'แอดมิน').length;
+            document.getElementById('statCommitteeCount').textContent = allUsers.filter(u => u.role === 'กรรมการ').length;
+            document.getElementById('statRepCount').textContent = allUsers.filter(u => u.role === 'ตัวแทนกรรมการ').length;
+        }
+
+        function getRoleBadge(role) {
+            if (role === 'แอดมิน') return '<span class="bg-rose-100 text-rose-700 border border-rose-200 px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold"><i class="ph-fill ph-shield-star"></i> แอดมิน</span>';
+            if (role === 'ตัวแทนกรรมการ') return '<span class="bg-sky-100 text-sky-700 border border-sky-200 px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold"><i class="ph-fill ph-user-circle"></i> ตัวแทนกรรมการ</span>';
+            return '<span class="bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold"><i class="ph-fill ph-user-check"></i> กรรมการ</span>';
+        }
+
+        function renderUsersList() {
+            const container = document.getElementById('usersListContainer');
+            const keyword = (document.getElementById('searchMemberInput').value || '').trim().toLowerCase();
+            const roleFilter = document.getElementById('filterRoleSelect').value;
+
+            const filtered = allUsers.filter(u => {
+                if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+                if (keyword) {
+                    const hay = `${u.username} ${u.fullName} ${u.role} ${(u.allowedBasins || []).join(' ')}`.toLowerCase();
+                    if (!hay.includes(keyword)) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="py-10 text-center text-slate-400 font-bold bg-slate-50 rounded-2xl border-2 border-dashed border-slate-200">ไม่พบรายชื่อสมาชิกตามเงื่อนไข</div>`;
+                return;
+            }
+
+            container.innerHTML = filtered.map(u => {
+                const isSelf = currentAdminProfile && u.username === currentAdminProfile.username;
+                const basins = Array.isArray(u.allowedBasins) ? u.allowedBasins : [];
+                const basinTags = (basins.includes('ALL') || u.role === 'แอดมิน' && basins.length === 0)
+                    ? '<span class="bg-indigo-100 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold">ทุกลุ่มน้ำ (ทั้งหมด)</span>'
+                    : (basins.length > 0
+                        ? basins.map(b => `<span class="bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-lg text-[11px] font-bold">${safeEscape(b)}</span>`).join('')
+                        : '<span class="text-xs text-rose-500 font-bold">ยังไม่ได้กำหนดสิทธิ์ลุ่มน้ำ</span>');
+
+                return `
+                <div class="p-4 rounded-2xl border-2 border-slate-200 hover:border-indigo-200 bg-white transition-all flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div class="space-y-1.5">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-sm md:text-base font-black text-slate-800">${safeEscape(u.fullName)}</span>
+                            <span class="font-mono text-xs font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-lg border border-slate-200">@${safeEscape(u.username)}</span>
+                            ${getRoleBadge(u.role)}
+                            ${isSelf ? '<span class="bg-indigo-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded">คุณ</span>' : ''}
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span class="text-[11px] font-bold text-slate-400 mr-1">สิทธิ์ลุ่มน้ำ:</span>
+                            ${basinTags}
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="button" onclick="startEditUser('${safeEscape(u.id)}')"
+                                class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-amber-50 hover:bg-amber-500 text-amber-700 hover:text-white border border-amber-200 transition-all flex items-center gap-1">
+                            <i class="ph-bold ph-pencil-simple"></i> แก้ไขสิทธิ์
+                        </button>
+                        ${!isSelf ? `
+                        <button type="button" onclick="deleteUser('${safeEscape(u.id)}', '${safeEscape(u.fullName)}', '${safeEscape(u.username)}')"
+                                class="px-3 py-2 rounded-xl text-xs font-extrabold bg-rose-50 hover:bg-rose-500 text-rose-600 hover:text-white border border-rose-200 transition-all flex items-center gap-1">
+                            <i class="ph-bold ph-trash"></i> ลบ
+                        </button>` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+        }
+    </script>
+</body>
+</html>

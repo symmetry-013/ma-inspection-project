@@ -324,6 +324,15 @@
                         <span class="text-[10px] text-slate-400 font-medium mt-0.5">ดาวน์โหลดอัตโนมัติ</span>
                     </a>
 
+                    <!-- 11. จัดการสมาชิก (แสดงเฉพาะแอดมินเท่านั้น) -->
+                    <a id="adminMenuBtn" href="admin_users.html" class="hidden bank-app-btn group border-indigo-200 bg-indigo-50/40">
+                        <div class="bank-icon bg-indigo-100 text-indigo-600 border-2 border-indigo-300 group-hover:bg-indigo-600 group-hover:text-white">
+                            <i class="ph-fill ph-users-three"></i>
+                        </div>
+                        <span class="text-xs font-extrabold text-indigo-800 group-hover:text-indigo-600">จัดการสมาชิก</span>
+                        <span class="text-[10px] text-indigo-500 font-bold mt-0.5">สำหรับแอดมินเท่านั้น</span>
+                    </a>
+
                 </div>
 
             </div>
@@ -344,13 +353,37 @@
                              && (window.location.port === '3000' || window.location.port === '5000');
         const API_BASE = isLocalPcDev ? '' : 'https://ma-inspection-project.onrender.com';
 
-        window.addEventListener('DOMContentLoaded', () => {
-            const savedSession = localStorage.getItem(AUTH_STORAGE_KEY) || sessionStorage.getItem(AUTH_STORAGE_KEY);
+        window.addEventListener('DOMContentLoaded', async () => {
+            const storageObj = localStorage.getItem(AUTH_STORAGE_KEY) ? localStorage : (sessionStorage.getItem(AUTH_STORAGE_KEY) ? sessionStorage : null);
+            const savedSession = storageObj ? storageObj.getItem(AUTH_STORAGE_KEY) : null;
             if (savedSession) {
                 try {
                     const parsed = JSON.parse(savedSession);
-                    if (parsed && parsed.authenticated === true && parsed.username) {
-                        unlockApp(parsed.username);
+                    if (parsed && parsed.authenticated === true && parsed.username && parsed.token) {
+                        unlockApp(parsed);
+                        // อัปเดตสิทธิ์ล่าสุด (บทบาทและกลุ่มลุ่มน้ำ) จากเซิร์ฟเวอร์อัตโนมัติ
+                        try {
+                            const meRes = await fetch(`${API_BASE}/api/me`, {
+                                headers: { 'Authorization': `Bearer ${parsed.token}`, 'Accept': 'application/json' }
+                            });
+                            if (meRes.ok && (meRes.headers.get('content-type') || '').includes('application/json')) {
+                                const meData = await meRes.json();
+                                if (meData.success && meData.profile) {
+                                    const updated = {
+                                        ...parsed,
+                                        username: meData.profile.username,
+                                        fullName: meData.profile.fullName,
+                                        role: meData.profile.role,
+                                        allowedBasins: meData.profile.allowedBasins
+                                    };
+                                    storageObj.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
+                                    unlockApp(updated);
+                                }
+                            } else if (meRes.status === 401) {
+                                clearAuthStorage();
+                                showLoginModal();
+                            }
+                        } catch (e) {}
                         return;
                     }
                 } catch (e) {
@@ -387,6 +420,8 @@
             btnLogin.innerHTML = '<i class="ph-bold ph-spinner animate-spin text-xl"></i> กำลังตรวจสอบ...';
 
             let isSuccess = false;
+            let loginErrorMsg = 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง กรุณาลองอีกครั้ง';
+            let loginResult = null;
 
             try {
                 const res = await fetch(`${API_BASE}/api/login`, {
@@ -394,9 +429,16 @@
                     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
                     body: JSON.stringify({ username, password })
                 });
-                if (res.ok) {
+                const ct = res.headers.get('content-type') || '';
+                if (res.ok && ct.includes('application/json')) {
                     const data = await res.json();
-                    if (data && data.success) isSuccess = true;
+                    if (data && data.success) {
+                        isSuccess = true;
+                        loginResult = data;
+                    }
+                } else if (ct.includes('application/json')) {
+                    const errData = await res.json();
+                    if (errData && errData.message) loginErrorMsg = errData.message;
                 } else if (res.status === 404) {
                     if (username === VALID_USER && password === VALID_PASS) isSuccess = true;
                 }
@@ -408,21 +450,32 @@
             btnLogin.innerHTML = '<i class="ph-bold ph-sign-in text-xl"></i> เข้าสู่ระบบ';
 
             if (isSuccess) {
-                const sessionPayload = JSON.stringify({
-                    authenticated: true,
+                const profile = (loginResult && loginResult.profile) || {
                     username: username,
+                    fullName: username,
+                    role: username === VALID_USER ? 'แอดมิน' : 'กรรมการ',
+                    allowedBasins: ['ALL']
+                };
+                const sessionObj = {
+                    authenticated: true,
+                    token: (loginResult && loginResult.token) || '',
+                    username: profile.username || username,
+                    fullName: profile.fullName || username,
+                    role: profile.role || 'กรรมการ',
+                    allowedBasins: Array.isArray(profile.allowedBasins) ? profile.allowedBasins : ['ALL'],
                     loginAt: new Date().toISOString()
-                });
+                };
 
+                clearAuthStorage();
                 if (remember) {
-                    localStorage.setItem(AUTH_STORAGE_KEY, sessionPayload);
+                    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionObj));
                 } else {
-                    sessionStorage.setItem(AUTH_STORAGE_KEY, sessionPayload);
+                    sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionObj));
                 }
 
-                unlockApp(username);
+                unlockApp(sessionObj);
             } else {
-                errorText.textContent = 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง กรุณาลองอีกครั้ง';
+                errorText.textContent = loginErrorMsg;
                 errorBox.classList.remove('hidden');
                 loginCard.classList.remove('animate-shake');
                 void loginCard.offsetWidth;
@@ -430,8 +483,21 @@
             }
         }
 
-        function unlockApp(username) {
-            document.getElementById('displayUser').textContent = username || VALID_USER;
+        function unlockApp(sessionData) {
+            const nameLabel = (typeof sessionData === 'object' && sessionData)
+                ? `${sessionData.fullName || sessionData.username} (${sessionData.role || 'สมาชิก'})`
+                : (sessionData || VALID_USER);
+            document.getElementById('displayUser').textContent = nameLabel;
+
+            const adminBtn = document.getElementById('adminMenuBtn');
+            if (adminBtn) {
+                if (typeof sessionData === 'object' && sessionData && sessionData.role === 'แอดมิน') {
+                    adminBtn.classList.remove('hidden');
+                } else {
+                    adminBtn.classList.add('hidden');
+                }
+            }
+
             document.getElementById('loginModal').classList.add('hidden');
             const appContent = document.getElementById('appContent');
             appContent.classList.remove('hidden');
