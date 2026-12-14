@@ -264,7 +264,7 @@
 
         <!-- กล่องที่ 3.5: สรุปผลการตรวจสอบมาตรฐานสถานี (สัมพันธ์กับตารางรายงาน PDF) -->
         <div class="puffy-container p-5 md:p-8 border-t-8 border-t-emerald-400">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-slate-100 pb-3 mb-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-slate-100 pb-3 mb-4">
                 <h2 class="text-sm md:text-lg font-extrabold text-slate-700 flex items-center gap-2">
                     <i class="ph-fill ph-check-square-offset text-emerald-500 text-xl"></i> 3. ผลการตรวจสอบมาตรฐานสถานี (เชื่อมโยงตารางสรุป PDF)
                 </h2>
@@ -273,20 +273,28 @@
                 </span>
             </div>
 
+            <!-- แถบแสดงข้อมูล job_status จาก MAM เพื่อเปรียบเทียบขณะตรวจรับ -->
+            <div id="mamJobStatusStrip" class="mb-4 p-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-600">
+                    <i class="ph-fill ph-database text-sky-500 text-lg"></i>
+                    <span>สถานะใบงานจากระบบ MAM (<code class="font-mono text-sky-700">job_status</code>):</span>
+                    <span id="sec3JobStatusBadge" class="px-3 py-1 rounded-xl text-xs font-extrabold bg-slate-200 text-slate-600 border border-slate-300">
+                        ยังไม่ได้ดึงข้อมูลจาก MAM
+                    </span>
+                </div>
+                <div id="sec3JobMeta" class="text-[11px] font-semibold text-slate-500 flex flex-wrap gap-x-3 gap-y-1"></div>
+            </div>
+
             <div id="standardChecksGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5"></div>
         </div>
 
-        <!-- กล่องที่ 4: รายการตรวจรับงานตาม TOR -->
+        <!-- กล่องที่ 4: รายการตรวจรับงานเพิ่มเติม (ดึงเฉพาะงานเพิ่มเติมจาก MAM เท่านั้น) -->
         <div class="puffy-container p-5 md:p-8 border-t-8 border-t-violet-400">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-100 pb-3 mb-5">
                 <h2 class="text-sm md:text-lg font-extrabold text-slate-700 flex items-center gap-2">
-                    <i class="ph-fill ph-clipboard-text text-violet-500 text-xl"></i> 4. รายการตรวจรับงานตาม TOR และงานเพิ่มเติม
+                    <i class="ph-fill ph-clipboard-text text-violet-500 text-xl"></i> 4. รายการตรวจรับงานเพิ่มเติม (จากข้อมูล MAM)
                 </h2>
                 <div id="quickPassButtons" class="hidden flex-wrap items-center gap-2">
-                    <button type="button" onclick="addStandardExtraTasks()"
-                            class="text-xs font-extrabold bg-violet-50 hover:bg-violet-500 text-violet-700 hover:text-white px-3 py-1.5 rounded-xl border border-violet-200 transition-all">
-                        <i class="ph-bold ph-plus-circle"></i> เพิ่มงานเพิ่มเติมมาตรฐาน (9 ข้อ)
-                    </button>
                     <button type="button" onclick="setAllEvaluations('ผ่าน')"
                             class="text-xs font-extrabold bg-emerald-50 hover:bg-emerald-500 text-emerald-700 hover:text-white px-3 py-1.5 rounded-xl border border-emerald-200 transition-all">
                         <i class="ph-bold ph-check-circle"></i> ตั้งเป็น "ผ่าน" ทั้งหมด
@@ -350,6 +358,7 @@
         let currentStationMap = {};
         let currentEvaluations = [];
         let currentMamRecordId = '';
+        let hasFetchedStation = false;
         let selectedPhotoFiles = [];
         let savedExistingPhotos = [];
         let standardChecks = {
@@ -359,17 +368,53 @@
             power: 'True'
         };
 
-        const STANDARD_EXTRA_TASKS = [
-            { task_key: 'extra_1', task_name: 'งานปรับปรุงเสาวัดระดับน้ำและแผ่นวัดระดับน้ำพร้อมงานโยงค่าระดับน้ำชั้น 3' },
-            { task_key: 'extra_2', task_name: 'งานจัดทำป้ายแสดงเลขระดับน้ำแบบตัวเลขขนาดใหญ่' },
-            { task_key: 'extra_3', task_name: 'งานซ่อมแซมป้ายสถานีสนาม' },
-            { task_key: 'extra_4', task_name: 'งานปรับปรุงป้ายสถานีสนาม' },
-            { task_key: 'extra_5', task_name: 'งานซ่อมแซมรั้วสถานีสนาม' },
-            { task_key: 'extra_6', task_name: 'งานปรับปรุงเปลี่ยนวงกบและประตูไม้สถานีสนาม' },
-            { task_key: 'extra_7', task_name: 'งานปรับปรุงเปลี่ยนวงกบและประตูเหล็กสถานีสนาม' },
-            { task_key: 'extra_8', task_name: 'งานสำรวจรูปตัดลำน้ำ' },
-            { task_key: 'extra_9', task_name: 'จัดทำ Rating Curve' }
-        ];
+        function updateSection3JobStatus(summary, dataSource) {
+            const strip = document.getElementById('mamJobStatusStrip');
+            const badge = document.getElementById('sec3JobStatusBadge');
+            const metaEl = document.getElementById('sec3JobMeta');
+            if (!strip || !badge || !metaEl) return;
+
+            const statusText = (summary && summary.job_status && summary.job_status !== '-')
+                ? String(summary.job_status).trim()
+                : (dataSource === 'default_tor_template' ? 'ไม่พบใบงานในระบบ MAM' : '-');
+
+            let badgeClass = 'px-3 py-1 rounded-xl text-xs font-extrabold border inline-flex items-center gap-1.5 ';
+            let stripClass = 'mb-4 p-3.5 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ';
+            let iconHtml = '<i class="ph-fill ph-info"></i>';
+
+            if (statusText === 'อนุมัติ') {
+                badgeClass += 'bg-emerald-500 text-white border-emerald-600 shadow-sm';
+                stripClass += 'bg-emerald-50/70 border-emerald-200';
+                iconHtml = '<i class="ph-fill ph-check-circle"></i>';
+            } else if (statusText === 'กำลังดำเนินงาน') {
+                badgeClass += 'bg-amber-500 text-white border-amber-600 shadow-sm';
+                stripClass += 'bg-amber-50/70 border-amber-200';
+                iconHtml = '<i class="ph-fill ph-clock-countdown"></i>';
+            } else if (statusText === 'ยังไม่เริ่มงาน') {
+                badgeClass += 'bg-rose-500 text-white border-rose-600 shadow-sm';
+                stripClass += 'bg-rose-50/70 border-rose-200';
+                iconHtml = '<i class="ph-fill ph-warning-circle"></i>';
+            } else {
+                badgeClass += 'bg-slate-200 text-slate-600 border-slate-300';
+                stripClass += 'bg-slate-50 border-slate-200';
+            }
+
+            strip.className = stripClass;
+            badge.className = badgeClass;
+            badge.innerHTML = `${iconHtml} ${safeEscape(statusText)}`;
+
+            const metaParts = [];
+            if (summary && summary.contract_name && summary.contract_name !== '-') {
+                metaParts.push(`<span><b>สัญญา:</b> ${safeEscape(summary.contract_name)}</span>`);
+            }
+            if (summary && summary.checked_in_at) {
+                metaParts.push(`<span><b>Check-in:</b> ${safeEscape(summary.checked_in_at)}</span>`);
+            }
+            if (summary && summary.extra_works_status && summary.extra_works_status !== '-') {
+                metaParts.push(`<span><b>งานเพิ่มเติม MAM:</b> ${safeEscape(summary.extra_works_status)}</span>`);
+            }
+            metaEl.innerHTML = metaParts.join('');
+        }
 
         function renderStandardChecks() {
             const grid = document.getElementById('standardChecksGrid');
@@ -404,34 +449,6 @@
         function setStandardCheck(key, val) {
             standardChecks[key] = val;
             renderStandardChecks();
-        }
-
-        function addStandardExtraTasks() {
-            const existingKeys = new Set(currentEvaluations.map(e => e.task_key));
-            let added = 0;
-            STANDARD_EXTRA_TASKS.forEach(t => {
-                if (!existingKeys.has(t.task_key)) {
-                    currentEvaluations.push({
-                        _index: currentEvaluations.length,
-                        task_key: t.task_key,
-                        task_name: t.task_name,
-                        task_type: 'extra',
-                        field_status: '',
-                        quantity: '',
-                        unit: '',
-                        contract_required_quantity: '',
-                        description: '',
-                        result: 'ผ่าน',
-                        comment: ''
-                    });
-                    added++;
-                }
-            });
-            if (added === 0) {
-                alert('มีรายการงานเพิ่มเติมมาตรฐานครบทั้ง 9 ข้อแล้วครับ');
-                return;
-            }
-            renderTorTaskCards();
         }
 
         const safeEscape = (str) => {
@@ -743,10 +760,15 @@
 
                 const sum = result.summary || {};
                 currentMamRecordId = sum.mam_record_id || '';
+                hasFetchedStation = true;
+
                 document.getElementById('sumContractName').textContent = sum.contract_name || sum.contract_id || '-';
                 document.getElementById('sumJobStatus').textContent = sum.job_status || '-';
                 document.getElementById('sumCheckIn').textContent = sum.checked_in_at || 'ยังไม่ระบุเวลา Check-in';
                 document.getElementById('sumExtraStatus').textContent = sum.extra_works_status || '-';
+
+                // อัปเดตแถบแสดง job_status ในหัวข้อที่ 3 เพื่อเปรียบเทียบได้ทันที
+                updateSection3JobStatus(sum, result.source);
 
                 const noteBox = document.getElementById('sumContractorNoteBox');
                 if (sum.contractor_note && String(sum.contractor_note).trim() !== '') {
@@ -757,10 +779,10 @@
                 }
                 summaryCard.classList.remove('hidden');
 
-                const allTasks = [
-                    ...(Array.isArray(result.generalTasks) ? result.generalTasks : []),
-                    ...(Array.isArray(result.extraTasks) ? result.extraTasks : [])
-                ];
+                // หัวข้อที่ 4 แสดงเฉพาะงานเพิ่มเติม (extraTasks) ที่พบในข้อมูลระบบ MAM เท่านั้น เพื่อไม่ให้ซ้ำกับหัวข้อที่ 3
+                const extraTasksOnly = Array.isArray(result.extraTasks)
+                    ? result.extraTasks.filter(t => t.task_type === 'extra')
+                    : [];
 
                 const savedCheck = result.savedCheck || null;
                 const savedMap = {};
@@ -797,13 +819,13 @@
                     renderExistingPhotos();
                 }
 
-                currentEvaluations = allTasks.map((t, idx) => {
+                currentEvaluations = extraTasksOnly.map((t, idx) => {
                     const prev = savedMap[t.task_key];
                     return {
                         _index: idx,
-                        task_key: t.task_key || `task_${idx + 1}`,
+                        task_key: t.task_key || `extra_${idx + 1}`,
                         task_name: t.task_name || '-',
-                        task_type: t.task_type || 'general',
+                        task_type: 'extra',
                         field_status: t.field_status || '',
                         quantity: t.quantity || '',
                         unit: t.unit || '',
@@ -814,19 +836,14 @@
                     };
                 });
 
-                // กู้คืนรายการงานเพิ่มเติมที่เคยบันทึกไว้แต่ไม่อยู่ใน MAM CSV
-                if (savedCheck && Array.isArray(savedCheck.evaluations)) {
-                    const loadedKeys = new Set(currentEvaluations.map(e => e.task_key));
-                    savedCheck.evaluations.forEach(ev => {
-                        if (ev.task_type === 'extra' && !loadedKeys.has(ev.task_key)) {
-                            currentEvaluations.push({ ...ev, _index: currentEvaluations.length });
-                        }
-                    });
-                }
-
                 renderTorTaskCards();
-                quickBtns.classList.remove('hidden');
-                quickBtns.classList.add('flex');
+                if (currentEvaluations.length > 0) {
+                    quickBtns.classList.remove('hidden');
+                    quickBtns.classList.add('flex');
+                } else {
+                    quickBtns.classList.add('hidden');
+                    quickBtns.classList.remove('flex');
+                }
                 noteSection.classList.remove('hidden');
                 btnSave.disabled = false;
 
@@ -847,7 +864,14 @@
         function renderTorTaskCards() {
             const container = document.getElementById('torTasksContainer');
             if (currentEvaluations.length === 0) {
-                container.innerHTML = `<div class="p-8 text-center text-slate-400 font-bold">ไม่พบรายการงานตาม TOR</div>`;
+                container.innerHTML = `
+                    <div class="py-10 px-4 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-200 text-center">
+                        <div class="w-11 h-11 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-2.5 text-2xl">
+                            <i class="ph-fill ph-check-circle"></i>
+                        </div>
+                        <p class="font-extrabold text-slate-600 text-sm">ไม่พบรายการงานเพิ่มเติมของสถานีนี้ในข้อมูลระบบ MAM (งวดที่เลือก)</p>
+                        <p class="text-xs font-semibold text-slate-400 mt-1">สามารถบันทึกผลการตรวจสอบมาตรฐานในหัวข้อที่ 3 พิกัด GPS และภาพถ่ายได้ทันที</p>
+                    </div>`;
                 return;
             }
 
@@ -857,23 +881,26 @@
                 const isFail = ev.result === 'ไม่ผ่าน';
                 const isPending = ev.result === 'รอดำเนินการ';
 
-                const typeBadge = ev.task_type === 'extra'
-                    ? '<span class="bg-violet-100 text-violet-700 text-[10px] font-extrabold px-2 py-0.5 rounded border border-violet-200">งานพิเศษ (TOR ข้อ 4)</span>'
-                    : '<span class="bg-sky-100 text-sky-700 text-[10px] font-extrabold px-2 py-0.5 rounded border border-sky-200">งานบำรุงรักษาทั่วไป</span>';
+                const fieldStatusBadge = ev.field_status === 'done'
+                    ? '<span class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded font-bold">สถานะ MAM: ดำเนินการแล้ว (done)</span>'
+                    : (ev.field_status === 'in_progress'
+                        ? '<span class="bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded font-bold">สถานะ MAM: กำลังดำเนินการ</span>'
+                        : (ev.field_status ? `<span class="bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 rounded font-bold">สถานะ MAM: ${safeEscape(ev.field_status)}</span>` : ''));
 
                 html += `
                 <div class="task-card p-4 md:p-5">
                     <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 mb-3 border-b border-slate-100">
                         <div>
                             <div class="flex flex-wrap items-center gap-2 mb-1">
-                                <span class="bg-pink-500 text-white text-[10px] font-black px-2 py-0.5 rounded">${safeEscape(ev.task_key)}</span>
-                                ${typeBadge}
+                                <span class="bg-violet-600 text-white text-[10px] font-black px-2 py-0.5 rounded">#${safeEscape(ev.task_key)}</span>
+                                <span class="bg-violet-100 text-violet-700 text-[10px] font-extrabold px-2 py-0.5 rounded border border-violet-200">งานเพิ่มเติม (MAM)</span>
                                 <span class="text-sm md:text-base font-extrabold text-slate-800">${safeEscape(ev.task_name)}</span>
                             </div>
-                            ${(ev.quantity || ev.description || ev.field_status) ? `
-                            <div class="text-xs font-semibold text-slate-500 flex flex-wrap gap-x-4 gap-y-1 mt-1">
-                                ${ev.field_status ? `<span><b>สถานะสนาม:</b> ${safeEscape(ev.field_status)}</span>` : ''}
-                                ${ev.quantity ? `<span><b>ปริมาณงาน:</b> ${safeEscape(ev.quantity)} ${safeEscape(ev.unit)}</span>` : ''}
+                            ${(ev.quantity || ev.description || ev.field_status || ev.contract_required_quantity) ? `
+                            <div class="text-xs font-semibold text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-1.5">
+                                ${fieldStatusBadge}
+                                ${ev.quantity ? `<span><b>ปริมาณงานที่ทำ:</b> ${safeEscape(ev.quantity)} ${safeEscape(ev.unit)}</span>` : ''}
+                                ${ev.contract_required_quantity ? `<span><b>ตามสัญญา:</b> ${safeEscape(ev.contract_required_quantity)} ${safeEscape(ev.unit)}</span>` : ''}
                                 ${ev.description ? `<span><b>รายละเอียด:</b> ${safeEscape(ev.description)}</span>` : ''}
                             </div>` : ''}
                         </div>
@@ -925,7 +952,10 @@
 
         // บันทึกผลตรวจรับงาน TOR + พิกัด GPS + รูปถ่ายสภาพสถานี (Multipart Form-Data)
         async function saveTorEvaluation() {
-            if (currentEvaluations.length === 0) return;
+            if (!hasFetchedStation) {
+                alert('กรุณากดปุ่ม "ดึงข้อมูลจากระบบ MAM ล่าสุด" ก่อนบันทึกครับ');
+                return;
+            }
 
             const year = document.getElementById('contractYear').value;
             const period = document.getElementById('periodSelect').value;
