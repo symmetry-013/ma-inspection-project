@@ -30,36 +30,36 @@ const fetchImageFromUrl = (url) => {
 };
 
 // =======================================================
-// โครงสร้างตารางประวัติครุภัณฑ์ 12 หมวดมาตรฐาน (ตามไฟล์ตัวอย่างรายงาน.pdf)
+// โครงสร้างตารางประวัติครุภัณฑ์ 12 หมวดมาตรฐาน
 // =======================================================
 const STANDARD_12_EQUIPMENT_ROWS = [
     { no: '1', name: 'RTU', isHeader: true },
-    { no: '', name: '1.1 CPU', keywords: ['cpu', 'rtu'] },
-    { no: '', name: '1.2 AI/Mux/IO', keywords: ['ai', 'mux', 'analog', 'io', 'i/o'] },
-    { no: '', name: '1.3 DI/DO', keywords: ['di', 'do', 'digital'] },
-    { no: '', name: '1.4 (1) GPRS Module', keywords: ['gprs module 1', 'gprs 1', 'module 1', '4g module 1'] },
-    { no: '', name: '1.4 (2) GPRS Module', keywords: ['gprs module 2', 'gprs 2', 'module 2', '4g module 2'] },
-    { no: '', name: '1.5 Power Module', keywords: ['power module', 'psu'] },
-    { no: '', name: '1.6 Display', keywords: ['display', 'lcd', 'จอแสดงผล'] },
+    { no: '', name: '1.1 CPU', keywords: ['cpu'], excludeKeywords: ['ai', 'di', 'do', 'i/o', 'mux', 'gprs', 'power'] },
+    { no: '', name: '1.2 AI/Mux/IO', keywords: ['rtu ai', 'rtu i/o', 'mux', 'analog', 'i/o'], wordKeywords: ['ai', 'io'] },
+    { no: '', name: '1.3 DI/DO', keywords: ['rtu di', 'rtu do', 'digital'], wordKeywords: ['di', 'do'] },
+    { no: '', name: '1.4 (1) GPRS Module', keywords: ['rtu gprs', 'gprs module', '4g module'], slotIndex: 0 },
+    { no: '', name: '1.4 (2) GPRS Module', keywords: ['rtu gprs', 'gprs module', '4g module'], slotIndex: 1 },
+    { no: '', name: '1.5 Power Module', keywords: ['rtu power', 'power module', 'psu'] },
+    { no: '', name: '1.6 Display', keywords: ['display', 'lcd', 'monitor', 'จอแสดงผล'] },
     { no: '2', name: 'Edge / GPRS Modem', isHeader: true },
-    { no: '', name: '2.1 เครื่องที่ 1', keywords: ['modem 1', 'router 1', 'modem', 'router', 'โมเด็ม'], slotIndex: 0 },
-    { no: '', name: '2.2 เครื่องที่ 2', keywords: ['modem 2', 'router 2', 'modem', 'router', 'โมเด็ม'], slotIndex: 1 },
+    { no: '', name: '2.1 เครื่องที่ 1', keywords: ['edge/gprs', 'modem', 'router', 'โมเด็ม'], excludeKeywords: ['rtu gprs'], slotIndex: 0 },
+    { no: '', name: '2.2 เครื่องที่ 2', keywords: ['edge/gprs', 'modem', 'router', 'โมเด็ม'], excludeKeywords: ['rtu gprs'], slotIndex: 1 },
     { no: '3', name: 'Data Logger', isHeader: true },
     { no: '', name: '3.1 เครื่องที่ 1', keywords: ['logger', 'data logger', 'บันทึกข้อมูล'], slotIndex: 0 },
     { no: '', name: '3.2 เครื่องที่ 2', keywords: ['logger', 'data logger', 'บันทึกข้อมูล'], slotIndex: 1 },
     { no: '4', name: 'Power Supply / Solar Charger', isHeader: true },
-    { no: '', name: '4.1 เครื่องที่ 1', keywords: ['power supply', 'solar', 'charger', 'โซลาร์', 'แหล่งจ่ายไฟ'], slotIndex: 0 },
-    { no: '', name: '4.2 เครื่องที่ 2', keywords: ['power supply', 'solar', 'charger', 'โซลาร์', 'แหล่งจ่ายไฟ'], slotIndex: 1 },
+    { no: '', name: '4.1 เครื่องที่ 1', keywords: ['powersupply', 'power supply', 'solar', 'charger', 'โซลาร์', 'แหล่งจ่ายไฟ'], excludeKeywords: ['rtu power', 'power module'], slotIndex: 0 },
+    { no: '', name: '4.2 เครื่องที่ 2', keywords: ['powersupply', 'power supply', 'solar', 'charger', 'โซลาร์', 'แหล่งจ่ายไฟ'], excludeKeywords: ['rtu power', 'power module'], slotIndex: 1 },
     { no: '5', name: 'กล้อง CCTV', isHeader: true },
     { no: '', name: '5.1 เครื่องที่ 1', keywords: ['cctv', 'กล้อง', 'camera'], slotIndex: 0 },
     { no: '', name: '5.2 เครื่องที่ 2', keywords: ['cctv', 'กล้อง', 'camera'], slotIndex: 1 },
     { no: '', name: '5.3 เครื่องที่ 3', keywords: ['cctv', 'กล้อง', 'camera'], slotIndex: 2 },
     { no: '6', name: 'เครื่องวัดระดับน้ำ', isHeader: true },
-    { no: '', name: '6.1 เครื่องที่ 1', keywords: ['ระดับน้ำ', 'water level', 'radar', 'bubble', 'float', 'pressure', 'ultrasonic'], slotIndex: 0 },
-    { no: '', name: '6.2 เครื่องที่ 2', keywords: ['ระดับน้ำ', 'water level', 'radar', 'bubble', 'float', 'pressure', 'ultrasonic'], slotIndex: 1 },
-    { no: '', name: '6.3 เครื่องที่ 3', keywords: ['ระดับน้ำ', 'water level', 'radar', 'bubble', 'float', 'pressure', 'ultrasonic'], slotIndex: 2 },
+    { no: '', name: '6.1 เครื่องที่ 1', keywords: ['เครื่องวัดระดับน้ำ', 'water level', 'radar', 'bubble', 'float', 'pressure', 'ultrasonic'], excludeKeywords: ['เสาวัด', 'แผ่นวัด'], slotIndex: 0 },
+    { no: '', name: '6.2 เครื่องที่ 2', keywords: ['เครื่องวัดระดับน้ำ', 'water level', 'radar', 'bubble', 'float', 'pressure', 'ultrasonic'], excludeKeywords: ['เสาวัด', 'แผ่นวัด'], slotIndex: 1 },
+    { no: '', name: '6.3 เครื่องที่ 3', keywords: ['เครื่องวัดระดับน้ำ', 'water level', 'radar', 'bubble', 'float', 'pressure', 'ultrasonic'], excludeKeywords: ['เสาวัด', 'แผ่นวัด'], slotIndex: 2 },
     { no: '7', name: 'เครื่องวัดปริมาณฝน', keywords: ['น้ำฝน', 'ปริมาณฝน', 'rain', 'tipping'] },
-    { no: '8', name: 'เครื่องวัดปริมาณน้ำ', keywords: ['ปริมาณน้ำ', 'flow', 'discharge', 'adcp', 'velocity'] },
+    { no: '8', name: 'เครื่องวัดปริมาณน้ำ', keywords: ['ปริมาณน้ำ', 'flow', 'discharge', 'adcp', 'velocity'], excludeKeywords: ['น้ำฝน'] },
     { no: '9', name: 'เครื่องวัดคุณภาพน้ำ', keywords: ['คุณภาพน้ำ', 'water quality', 'wq', 'ph', 'do sensor', 'salinity'] },
     { no: '10', name: 'Surge Protection', keywords: ['surge', 'กันฟ้าผ่า', 'arrester'] },
     { no: '11', name: 'เครื่องวัดระยะยกบาน', isHeader: true },
@@ -89,15 +89,214 @@ function parsePeriodNum(periodStr) {
     return m ? m[0] : '';
 }
 
+function normalizeEquipStatus(rawStatus) {
+    if (rawStatus === false) return 'ขัดข้อง';
+    if (rawStatus === true) return 'ปกติ';
+    const s = String(rawStatus || '').trim();
+    const sl = s.toLowerCase();
+    if (s === 'หายไป' || s === 'สูญหาย' || s === 'อุปกรณ์ที่หายไป') return 'หายไป';
+    if (s === 'แก้ไขข้อมูล' || s === 'แก้ไข ข้อมูล') return 'แก้ไขข้อมูล';
+    if (sl === 'false' || s === 'ขัดข้อง' || s === 'ชำรุด' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === 'ไม่ถูกต้อง' || s === '0') return 'ขัดข้อง';
+    if (sl === 'true' || s === 'ปกติ' || s === 'ใช้งานได้' || s === 'ผ่าน') return 'ปกติ';
+    return s || 'ปกติ';
+}
+
 function matchEquipmentToRow(itemsList, rowDef) {
-    if (!Array.isArray(itemsList) || !rowDef.keywords) return null;
+    if (!Array.isArray(itemsList) || (!rowDef.keywords && !rowDef.wordKeywords)) return null;
     const matched = itemsList.filter(it => {
+        const cat = String(it.category || '').toLowerCase();
         const text = `${it.category || ''} ${it.location_point || ''} ${it.model || ''} ${it.brand || ''}`.toLowerCase();
-        return rowDef.keywords.some(kw => text.includes(kw.toLowerCase()));
+        if (Array.isArray(rowDef.excludeKeywords) && rowDef.excludeKeywords.some(ex => cat.includes(ex.toLowerCase()))) {
+            return false;
+        }
+        const hitSub = Array.isArray(rowDef.keywords) && rowDef.keywords.some(kw => text.includes(kw.toLowerCase()));
+        const hitWord = Array.isArray(rowDef.wordKeywords) && rowDef.wordKeywords.some(kw => {
+            const re = new RegExp(`\\b${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+            return re.test(cat);
+        });
+        return hitSub || hitWord;
     });
     if (matched.length === 0) return null;
+    matched.sort((a, b) => {
+        const score = (x) => {
+            const s = String(x.inspected_status || x.mam_status || '').trim();
+            if (['ปกติ', 'ใช้งานได้', 'ขัดข้อง', 'ชำรุด', 'ใช้งานไม่ได้', 'แก้ไขข้อมูล', 'หายไป'].includes(s)) return 0;
+            return 1;
+        };
+        return score(a) - score(b);
+    });
     const idx = rowDef.slotIndex !== undefined ? rowDef.slotIndex : 0;
     return matched[idx] || null;
+}
+
+function isBrokenValue(val) {
+    if (val === false) return true;
+    if (val === true || val === null || val === undefined) return false;
+    const v = String(val).trim().toLowerCase();
+    return v === 'false' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
+}
+
+// =======================================================
+// วิเคราะห์สถานะ 17 ช่องเมทริกซ์สำหรับหน้า 3 (ตารางสรุป)
+// =======================================================
+function evaluateStationMatrix(item, equipDoc, torDoc) {
+    const mamItems = Array.isArray(item.mam_items)
+        ? item.mam_items
+        : (equipDoc && Array.isArray(equipDoc.items) ? equipDoc.items : []);
+
+    const isBroken = (k) => isBrokenValue(item[k]);
+
+    // 1. ความสะอาด
+    const cleanOk = !isBroken('clean');
+
+    // 2. สอบเทียบ WL (ระดับน้ำ) & 3. สอบเทียบ R (น้ำฝน)
+    const calibWlOk = !isBroken('wl') && !isBroken('wl1');
+    const calibROk = !isBroken('r');
+
+    // 4. ระบบไฟฟ้า
+    const powerOk = !isBroken('power');
+
+    // 5. RTU (CPU / AI / DI / DO / IO / PLC)
+    const rtuOk = !['sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc'].some(isBroken);
+
+    // 6. Modem (ถือว่าเสียเมื่อ Modem ทั้ง 2 ตัวเสีย หรือตัวเดียวที่มีเสีย)
+    const modemOk = !(isBroken('sta_m1') && isBroken('sta_m2')) && !(isBroken('sta_m1') && !item.sta_m2);
+
+    // 7. PowerSupply
+    const powerSupplyOk = !(isBroken('sta_p1') && isBroken('sta_p2')) && !(isBroken('sta_p1') && !item.sta_p2);
+
+    // 8. กล้อง CCTV
+    const cctvOk = !isBroken('sta_cctv1') && !isBroken('sta_cctv2');
+
+    // 9. เครื่องวัดน้ำฝน
+    const rainOk = !isBroken('sta_r');
+
+    // 10. เครื่องวัดระดับน้ำ
+    const wlSensorOk = !isBroken('sta_wl') && !isBroken('sta_wl1') && !isBroken('sta_wl2');
+
+    // 11. ท่อลม
+    const airTubeOk = !isBroken('sta_tro');
+
+    // 12. สายสลิง
+    const slingOk = !isBroken('sta_saling');
+
+    // 13. แบตเตอรี่
+    const batteryOk = !isBroken('b2');
+
+    // 14. ข้อมูลอุปกรณ์ผิด (true = ข้อมูลถูกต้อง, false = พบข้อมูลผิด)
+    const hasWrongInfo = item.has_wrong_info === true || mamItems.some(it => {
+        const st = normalizeEquipStatus(it.inspected_status || it.mam_status);
+        return st === 'แก้ไขข้อมูล' || it.is_wrong_info === true;
+    });
+    const infoOk = !hasWrongInfo;
+
+    // 15. อุปกรณ์ที่หายไป (true = ครบ, false = มีอุปกรณ์หาย)
+    const missingItems = mamItems.filter(it => normalizeEquipStatus(it.inspected_status || it.mam_status) === 'หายไป');
+    const hasMissing = item.has_missing_equip === true || missingItems.length > 0;
+    const noMissingOk = !hasMissing;
+
+    // 16. งานเพิ่มเติม (true = ผ่านทั้งหมด/ไม่มีงานไม่ผ่าน, false = มีงานเพิ่มเติมไม่ผ่าน)
+    const extraEvals = Array.isArray(item.extra_evaluations)
+        ? item.extra_evaluations
+        : (torDoc && Array.isArray(torDoc.evaluations) ? torDoc.evaluations.filter(e => e.task_type === 'extra') : []);
+    const extraOk = item.extra_tasks_ok !== undefined
+        ? Boolean(item.extra_tasks_ok)
+        : !extraEvals.some(ev => isBrokenValue(ev.result));
+
+    // 0. พร้อมใช้งาน (ใช้เงื่อนไขมาตรฐาน: ระบบหลัก power/RTU/CCTV/Rain/Surge/WL/ท่อลม/สลิง และ Modem/PowerSupply ทั้งคู่)
+    let isSystemBroken = false;
+    const groupA = [
+        'power', 'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc',
+        'sta_cctv1', 'sta_cctv2', 'sta_r', 'sta_s', 'sta_wl', 'sta_tro',
+        'sta_gass', 'sta_wl2', 'sta_saling', 'sta_wl1'
+    ];
+    if (groupA.some(key => isBroken(key))) isSystemBroken = true;
+    if (isBroken('sta_m1') && isBroken('sta_m2')) isSystemBroken = true;
+    if (isBroken('sta_p1') && isBroken('sta_p2')) isSystemBroken = true;
+    const readyOk = !isSystemBroken;
+
+    return {
+        readyOk,
+        cleanOk,
+        calibWlOk,
+        calibROk,
+        powerOk,
+        rtuOk,
+        modemOk,
+        powerSupplyOk,
+        cctvOk,
+        rainOk,
+        wlSensorOk,
+        airTubeOk,
+        slingOk,
+        batteryOk,
+        infoOk,
+        noMissingOk,
+        extraOk,
+        missingItems,
+        extraEvals,
+        mamItems,
+        columns: [
+            readyOk,
+            cleanOk,
+            calibWlOk,
+            calibROk,
+            powerOk,
+            rtuOk,
+            modemOk,
+            powerSupplyOk,
+            cctvOk,
+            rainOk,
+            wlSensorOk,
+            airTubeOk,
+            slingOk,
+            batteryOk,
+            infoOk,
+            noMissingOk,
+            extraOk
+        ]
+    };
+}
+
+// =======================================================
+// วาดสัญลักษณ์ Vector (✓, ✗, ★) คมชัดทุกโปรแกรมอ่าน PDF
+// =======================================================
+function drawCheckmark(doc, cx, cy, size = 4.5, color = '#1e293b') {
+    doc.save();
+    doc.strokeColor(color).lineWidth(1.3).lineCap('round').lineJoin('round');
+    doc.moveTo(cx - size * 0.75, cy + size * 0.05)
+       .lineTo(cx - size * 0.15, cy + size * 0.65)
+       .lineTo(cx + size * 0.85, cy - size * 0.65)
+       .stroke();
+    doc.restore();
+}
+
+function drawCross(doc, cx, cy, size = 4, color = '#ffffff') {
+    doc.save();
+    doc.strokeColor(color).lineWidth(1.4).lineCap('round');
+    doc.moveTo(cx - size * 0.65, cy - size * 0.65)
+       .lineTo(cx + size * 0.65, cy + size * 0.65)
+       .stroke();
+    doc.moveTo(cx + size * 0.65, cy - size * 0.65)
+       .lineTo(cx - size * 0.65, cy + size * 0.65)
+       .stroke();
+    doc.restore();
+}
+
+function drawRedStar(doc, cx, cy, outerR = 4.5, color = '#ef4444') {
+    const innerR = outerR * 0.45;
+    doc.save();
+    doc.fillColor(color);
+    for (let i = 0; i < 10; i++) {
+        const angle = (Math.PI / 5) * i - Math.PI / 2;
+        const r = i % 2 === 0 ? outerR : innerR;
+        const x = cx + Math.cos(angle) * r;
+        const y = cy + Math.sin(angle) * r;
+        if (i === 0) doc.moveTo(x, y);
+        else doc.lineTo(x, y);
+    }
+    doc.closePath().fill();
+    doc.restore();
 }
 
 async function generateInspectionPDF(
@@ -118,20 +317,30 @@ async function generateInspectionPDF(
             equipmentChecks = [],
             torChecks = [],
             mamEquipments = [],
+            stationsData = {},
+            totalBasinStations = 0,
+            maStationCount = 0,
+            rawTerm = 'all',
             contractYear = ''
         } = extraData;
 
-        const doc = new PDFDocument({ size: 'A4', margin: 30 });
+        const doc = new PDFDocument({ size: 'A4', margin: 30, bufferPages: true });
         const fontRegular = path.join(__dirname, 'fonts', 'Prompt-Regular.ttf');
         const fontBold = path.join(__dirname, 'fonts', 'Prompt-Bold.ttf');
+        const sarabunRegular = path.join(__dirname, 'fonts', 'Sarabun-Regular.ttf');
+        const sarabunBold = path.join(__dirname, 'fonts', 'Sarabun-Bold.ttf');
 
+        const encodedFilename = encodeURIComponent(`Report_${basin}_${term}.pdf`);
         res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename=Report_${encodeURIComponent(basin)}_${encodeURIComponent(term)}.pdf`);
+        res.setHeader('Content-Disposition', `attachment; filename="Report.pdf"; filename*=UTF-8''${encodedFilename}`);
         doc.pipe(res);
 
         if (fs.existsSync(fontRegular) && fs.existsSync(fontBold)) {
             doc.registerFont('ThaiRegular', fontRegular);
             doc.registerFont('ThaiBold', fontBold);
+        } else if (fs.existsSync(sarabunRegular) && fs.existsSync(sarabunBold)) {
+            doc.registerFont('ThaiRegular', sarabunRegular);
+            doc.registerFont('ThaiBold', sarabunBold);
         } else {
             doc.registerFont('ThaiRegular', 'Helvetica');
             doc.registerFont('ThaiBold', 'Helvetica-Bold');
@@ -184,24 +393,42 @@ async function generateInspectionPDF(
             return timeString.replace(':', '.');
         };
 
-        // =======================================================
-        // ระบบโหลดรูปภาพอัจฉริยะ (ดึงรูปลง PDF ได้ 100%)
-        // =======================================================
-        const renderCalibImage = async (fileUrl, x, y, w, h) => {
-            if (!fileUrl || String(fileUrl).trim() === '') return;
+        const lookupStationName = (code, basinHint) => {
+            const norm = normalizeCode(code);
+            if (!norm || !stationsData) return '';
+            if (basinHint && stationsData[basinHint]) {
+                for (const k of Object.keys(stationsData[basinHint])) {
+                    if (normalizeCode(k) === norm) return stationsData[basinHint][k];
+                }
+            }
+            for (const bKey of Object.keys(stationsData)) {
+                const map = stationsData[bKey] || {};
+                for (const k of Object.keys(map)) {
+                    if (normalizeCode(k) === norm) return map[k];
+                }
+            }
+            return '';
+        };
+
+        // โหลดรูปภาพลง PDF (Google Drive API -> Thumbnail -> URL -> Local)
+        const renderImageBox = async (fileUrl, x, y, w, h, emptyText = '[ไม่มีรูปภาพ]') => {
+            if (!fileUrl || String(fileUrl).trim() === '') {
+                doc.font('ThaiRegular').fontSize(7.5).fillColor('#94a3b8')
+                   .text(safeText(emptyText), x + 4, y + Math.floor(h / 2) - 5, { width: w - 8, align: 'center' });
+                return;
+            }
             let buf = null;
             try {
-                let pathStr = String(fileUrl).trim();
+                const pathStr = String(fileUrl).trim();
                 let fileId = null;
 
                 if (pathStr.includes('/api/images/')) {
                     const parts = pathStr.split('/api/images/');
-                    fileId = parts[parts.length - 1].replace(/\//g, '');
+                    fileId = parts[parts.length - 1].split(/[/?#]/)[0];
                 } else if (pathStr.includes('drive.google.com') || pathStr.includes('drive.usercontent.google.com')) {
                     const matchFileD = pathStr.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
-                    if (matchFileD) {
-                        fileId = matchFileD[1];
-                    } else {
+                    if (matchFileD) fileId = matchFileD[1];
+                    else {
                         const matchId = pathStr.match(/[?&]id=([a-zA-Z0-9_-]+)/);
                         if (matchId) fileId = matchId[1];
                     }
@@ -212,8 +439,7 @@ async function generateInspectionPDF(
                         buf = await _fetchImageBufferDirectly(fileId);
                     }
                     if (!buf) {
-                        const driveThumbnailUrl = `https://drive.google.com/thumbnail?id=${fileId}&sz=w800`;
-                        buf = await fetchImageFromUrl(driveThumbnailUrl);
+                        buf = await fetchImageFromUrl(`https://drive.google.com/thumbnail?id=${fileId}&sz=w800`);
                     }
                 } else if (/^https?:\/\//i.test(pathStr)) {
                     buf = await fetchImageFromUrl(pathStr);
@@ -222,525 +448,815 @@ async function generateInspectionPDF(
                     if (cleanPath.startsWith('/')) cleanPath = cleanPath.substring(1);
                     const localPath = path.join(__dirname, cleanPath);
                     const decodedPath = path.join(__dirname, decodeURIComponent(cleanPath));
-                    if (fs.existsSync(localPath)) {
-                        buf = fs.readFileSync(localPath);
-                    } else if (fs.existsSync(decodedPath)) {
-                        buf = fs.readFileSync(decodedPath);
-                    }
+                    if (fs.existsSync(localPath)) buf = fs.readFileSync(localPath);
+                    else if (fs.existsSync(decodedPath)) buf = fs.readFileSync(decodedPath);
                 }
 
                 if (buf) {
                     doc.image(buf, x + 2, y + 2, { fit: [w - 4, h - 4], align: 'center', valign: 'center' });
                 } else {
-                    doc.font('ThaiRegular').fontSize(8).fillColor('#64748b').text(safeText('[ไม่พบรูปภาพ]'), x + 5, y + Math.floor(h / 2) - 5, { width: w - 10, align: 'center' });
+                    doc.font('ThaiRegular').fontSize(7.5).fillColor('#64748b')
+                       .text(safeText('[ไม่พบรูปภาพ]'), x + 4, y + Math.floor(h / 2) - 5, { width: w - 8, align: 'center' });
                 }
             } catch (e) {
-                doc.font('ThaiRegular').fontSize(8).fillColor('#ef4444').text(safeText('[ภาพขัดข้อง]'), x + 5, y + Math.floor(h / 2) - 5, { width: w - 10, align: 'center' });
+                doc.font('ThaiRegular').fontSize(7.5).fillColor('#ef4444')
+                   .text(safeText('[ภาพขัดข้อง]'), x + 4, y + Math.floor(h / 2) - 5, { width: w - 8, align: 'center' });
             }
         };
 
-        // ============================================================================
-        // ส่วนที่ 1: หน้ารายงานตารางสรุปภาพรวมสถานี (คงของเดิมไว้ 100%)
-        // ============================================================================
-        doc.font('ThaiBold').fontSize(16).fillColor('black');
-        doc.text(safeText(`รายงานสรุปสถานีโทรมาตร ลุ่มน้ำ${basin === 'all' ? 'ทั้งหมด' : basin}`), { align: 'center' });
+        const currentPageIndex = () => doc.bufferedPageRange().count - 1;
+        const tocEntries = [];
 
-        doc.fontSize(12).fillColor('red');
-        doc.text(safeText(`งวดการตรวจสอบ : ${term === 'all' ? 'ทั้งหมด' : term}`), { align: 'center' });
+        const basinLabel = (!basin || String(basin).toLowerCase() === 'all') ? 'ทั้งหมด' : basin;
+        const termDisplay = (!term || String(term).toLowerCase() === 'all') ? 'ทั้งหมด' : term;
+        const reportDateStr = getThaiDate(inspections.length > 0 ? (inspections[0].timestamp || inspections[0].createdAt || new Date()) : new Date());
 
-        let inspectDate = inspections.length > 0 ? (inspections[0].timestamp || inspections[0].createdAt || new Date()) : new Date();
-        doc.text(safeText(`วันที่ตรวจสอบ : ${getThaiDate(inspectDate)}`), { align: 'center' });
+        // เตรียมข้อมูลวิเคราะห์แต่ละสถานีไว้ล่วงหน้า
+        const stationBundle = inspections.map((item) => {
+            const normSt = normalizeCode(item.id_name);
+            const itemPNum = parsePeriodNum(item.saya || item.period || rawTerm);
+            const equipDoc = equipmentChecks.find(ec => normalizeCode(ec.station_code) === normSt && (!itemPNum || parsePeriodNum(ec.period) === itemPNum))
+                || equipmentChecks.find(ec => normalizeCode(ec.station_code) === normSt)
+                || null;
+            const torDoc = torChecks.find(t => normalizeCode(t.station_id) === normSt && (!itemPNum || parsePeriodNum(t.period) === itemPNum))
+                || torChecks.find(t => normalizeCode(t.station_id) === normSt)
+                || null;
+            const calibDoc = calibrations.find(c => normalizeCode(c.myData1) === normSt && (!itemPNum || parsePeriodNum(c.myDataPeriod) === itemPNum))
+                || calibrations.find(c => normalizeCode(c.myData1) === normSt)
+                || null;
+            const stMamBase = mamEquipments.filter(m => normalizeCode(m.station_id || m.station_code) === normSt);
+            const matrix = evaluateStationMatrix(item, equipDoc, torDoc);
+            const stName = lookupStationName(item.id_name, item.code || basin) || item.name_id || item.id_name || '-';
 
-        doc.moveDown(1);
-
-        const startX = 30;
-        let currentY = doc.y;
-        const colX = [30, 60, 110, 195, 245, 295, 395, 465];
-        const colW = [30, 50,  85,  50,  50, 100,  70, 100];
-        const headers = ['ลำดับ', 'รหัสสถานี', 'ชื่อสถานี', 'พร้อมใช้งาน', 'ความสะอาด', 'อุปกรณ์ที่ชำรุด', 'หมายเหตุ', 'ข้อคิดเห็นกรรมการ'];
-
-        const drawTableHeader = (yPos) => {
-            doc.fillColor('black').font('ThaiBold').fontSize(9);
-            doc.rect(startX, yPos, 535, 25).fillAndStroke('#f0f0f0', 'black');
-            doc.fillColor('black');
-
-            headers.forEach((h, i) => {
-                doc.text(safeText(h), colX[i], yPos + 6, { width: colW[i], align: 'center' });
-                if (i > 0) doc.moveTo(colX[i], yPos).lineTo(colX[i], yPos + 25).stroke();
-            });
-            return yPos + 25;
-        };
-
-        currentY = drawTableHeader(currentY);
-        doc.font('ThaiRegular').fontSize(8);
-
-        const isBrokenValue = (val) => {
-            const v = (val || '').toString().trim().toLowerCase();
-            return v === 'o' || v === 'ชำรุด' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง';
-        };
-
-        inspections.forEach((item, index) => {
-            let brokenList = [];
-            if (equipmentMap) {
-                Object.keys(equipmentMap).forEach(key => {
-                    if (isBrokenValue(item[key])) {
-                        brokenList.push(equipmentMap[key]);
-                    }
-                });
-            }
-
-            let isSystemBroken = false;
-            const groupA = ['power', 'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc', 'sta_cctv1', 'sta_cctv2', 'sta_r', 'sta_s', 'sta_wl', 'sta_tro', 'sta_gass', 'sta_wl2', 'sta_saling', 'sta_wl1'];
-            if (groupA.some(key => isBrokenValue(item[key]))) {
-                isSystemBroken = true;
-            }
-
-            if (isBrokenValue(item.sta_m1) && isBrokenValue(item.sta_m2)) isSystemBroken = true;
-            if (isBrokenValue(item.sta_p1) && isBrokenValue(item.sta_p2)) isSystemBroken = true;
-
-            const statusText = isSystemBroken ? 'ใช้ไม่ได้' : 'ใช้ได้';
-
-            let cleanStatus = item.clean || '-';
-            const cleanLower = cleanStatus.toLowerCase();
-            if (cleanLower === 'o' || cleanLower === 'ไม่ผ่าน') cleanStatus = 'ไม่ผ่าน';
-            else if (cleanLower === 'p' || cleanLower === 'ผ่าน') cleanStatus = 'ผ่าน';
-
-            const brokenDesc = brokenList.join(', ') || '-';
-            const note1 = item.note || '-';
-            const note2 = item.note2 || '-';
-
-            const h1 = doc.heightOfString(safeText(item.name_id || '-'), { width: colW[2] - 4 });
-            const h2 = doc.heightOfString(safeText(brokenDesc), { width: colW[5] - 4 });
-            const h3 = doc.heightOfString(safeText(note1), { width: colW[6] - 4 });
-            const h4 = doc.heightOfString(safeText(note2), { width: colW[7] - 4 });
-            const rowHeight = Math.max(h1, h2, h3, h4, 15) + 10;
-
-            if (currentY + rowHeight > 780) {
-                doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
-                currentY = drawTableHeader(30);
-                doc.font('ThaiRegular').fontSize(8);
-            }
-
-            doc.rect(startX, currentY, 535, rowHeight).stroke();
-            colX.forEach((x, i) => { if (i > 0) doc.moveTo(x, currentY).lineTo(x, currentY + rowHeight).stroke(); });
-
-            const textY = currentY + 4;
-            doc.fillColor('black');
-            doc.text(safeText(`${index + 1}`), colX[0], textY, { width: colW[0], align: 'center' });
-            doc.text(safeText(item.id_name || '-'), colX[1], textY, { width: colW[1], align: 'center' });
-            doc.text(safeText(item.name_id || '-'), colX[2] + 2, textY, { width: colW[2] - 4, align: 'left' });
-            doc.text(safeText(statusText), colX[3], textY, { width: colW[3], align: 'center' });
-            doc.text(safeText(cleanStatus), colX[4], textY, { width: colW[4], align: 'center' });
-            doc.text(safeText(brokenDesc), colX[5] + 2, textY, { width: colW[5] - 4, align: 'left' });
-            doc.text(safeText(note1), colX[6] + 2, textY, { width: colW[6] - 4, align: 'left' });
-            doc.text(safeText(note2), colX[7] + 2, textY, { width: colW[7] - 4, align: 'left' });
-
-            currentY += rowHeight;
-        });
-
-        // ============================================================================
-        // ส่วนที่ 2: หน้ารายงานสอบเทียบระดับน้ำและน้ำฝน (คงของเดิมไว้ 100%)
-        // ============================================================================
-        if (calibrations && calibrations.length > 0) {
-            for (const calib of calibrations) {
-                doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
-                doc.font('ThaiBold').fontSize(14).fillColor('black');
-                doc.text(safeText(`1. สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดระดับน้ำ สถานี “${calib.myData1 || '-'}”`), 40, 40);
-
-                doc.font('ThaiRegular').fontSize(12);
-                const calibDate = calib.timestamp || calib.createdAt || new Date();
-                doc.text(safeText(`วันที่บันทึกค่า ${getThaiDate(calibDate)}`), 40, 60);
-
-                doc.font('ThaiBold').fontSize(12);
-                doc.text(safeText(`ครั้งที่ 1 เวลา ${getThaiTime(calibDate)} น.`), 40, 85);
-
-                let tY = 105;
-                doc.rect(40, tY, 171, 20).stroke(); doc.rect(211, tY, 171, 20).stroke(); doc.rect(382, tY, 171, 20).stroke();
-                doc.text(safeText('รูปที่ 1 ค่า ค่าแผ่นวัดระดับน้ำ'), 40, tY + 5, { width: 171, align: 'center' });
-                doc.text(safeText('รูปที่ 2 ค่า RTU'), 211, tY + 5, { width: 171, align: 'center' });
-                doc.text(safeText('รูปที่ 3 Website'), 382, tY + 5, { width: 171, align: 'center' });
-
-                tY += 20;
-                doc.rect(40, tY, 171, 140).stroke(); doc.rect(211, tY, 171, 140).stroke(); doc.rect(382, tY, 171, 140).stroke();
-                await renderCalibImage(calib.myFileUrl, 40, tY, 171, 140);
-                await renderCalibImage(calib.myFileUrl2, 211, tY, 171, 140);
-                await renderCalibImage(calib.myFileUrl3, 382, tY, 171, 140);
-
-                tY += 140;
-                doc.rect(40, tY, 171, 25).stroke(); doc.rect(211, tY, 171, 25).stroke(); doc.rect(382, tY, 171, 25).stroke();
-                doc.font('ThaiRegular').fillColor('red');
-                doc.text(safeText(`${calib.myData4 || '-'} ม.รสม.`), 40, tY + 7, { width: 171, align: 'center' });
-                doc.text(safeText(`${calib.myData5 || '-'} ม.รสม.`), 211, tY + 7, { width: 171, align: 'center' });
-                doc.text(safeText(`${calib.myData6 || '-'} ม.รสม.`), 382, tY + 7, { width: 171, align: 'center' });
-
-                tY += 40;
-                doc.font('ThaiBold').fillColor('black').fontSize(12);
-                doc.text(safeText(`ครั้งที่ 2 เวลา ${getThaiTime(calibDate, 10)} น.`), 40, tY);
-
-                tY += 20;
-                doc.rect(40, tY, 171, 20).stroke(); doc.rect(211, tY, 171, 20).stroke(); doc.rect(382, tY, 171, 20).stroke();
-                doc.text(safeText('รูปที่ 1 ค่า ค่าแผ่นวัดระดับน้ำ'), 40, tY + 5, { width: 171, align: 'center' });
-                doc.text(safeText('รูปที่ 2 ค่า RTU'), 211, tY + 5, { width: 171, align: 'center' });
-                doc.text(safeText('รูปที่ 3 Website'), 382, tY + 5, { width: 171, align: 'center' });
-
-                tY += 20;
-                doc.rect(40, tY, 171, 140).stroke(); doc.rect(211, tY, 171, 140).stroke(); doc.rect(382, tY, 171, 140).stroke();
-                await renderCalibImage(calib.myFileUrl4, 40, tY, 171, 140);
-                await renderCalibImage(calib.myFileUrl5, 211, tY, 171, 140);
-                await renderCalibImage(calib.myFileUrl6, 382, tY, 171, 140);
-
-                tY += 140;
-                doc.rect(40, tY, 171, 25).stroke(); doc.rect(211, tY, 171, 25).stroke(); doc.rect(382, tY, 171, 25).stroke();
-                doc.font('ThaiRegular').fillColor('red');
-                doc.text(safeText(`${calib.myData8 || '-'} ม.รสม.`), 40, tY + 7, { width: 171, align: 'center' });
-                doc.text(safeText(`${calib.myData9 || '-'} ม.รสม.`), 211, tY + 7, { width: 171, align: 'center' });
-                doc.text(safeText(`${calib.myData10 || '-'} ม.รสม.`), 382, tY + 7, { width: 171, align: 'center' });
-
-                tY += 40;
-                doc.font('ThaiRegular').fillColor('black');
-                doc.text(safeText(`หมายเหตุ : ${calib.myData7 || '-'}`), 40, tY);
-
-                doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
-                doc.font('ThaiBold').fontSize(14).fillColor('black');
-                doc.text(safeText(`2. สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดค่าน้ำฝน สถานี “${calib.myData1 || '-'}”`), 40, 40);
-
-                doc.font('ThaiRegular').fontSize(12);
-                doc.text(safeText(`วันที่บันทึกค่า ${getThaiDate(calibDate)}`), 40, 60);
-                doc.text(safeText(`ครั้งที่ 1 เวลา ${getThaiTime(calibDate)} น.`), 40, 80);
-                doc.text(safeText(`จำนวนเคาะจากกระบอกน้ำฝน ${calib.myData11 || '-'} ครั้ง`), 40, 100);
-
-                let rY = 125;
-                doc.font('ThaiBold').fontSize(12);
-                doc.rect(40, rY, 256, 20).stroke(); doc.rect(296, rY, 256, 20).stroke();
-                doc.text(safeText('รูปที่ 1 ค่า RTU'), 40, rY + 5, { width: 256, align: 'center' });
-                doc.text(safeText('รูปที่ 2 ค่า Website'), 296, rY + 5, { width: 256, align: 'center' });
-
-                rY += 20;
-                doc.rect(40, rY, 256, 220).stroke(); doc.rect(296, rY, 256, 220).stroke();
-                await renderCalibImage(calib.myFileUrl7, 40, rY, 256, 220);
-                await renderCalibImage(calib.myFileUrl8, 296, rY, 256, 220);
-
-                rY += 220;
-                doc.rect(40, rY, 256, 25).stroke(); doc.rect(296, rY, 256, 25).stroke();
-                doc.font('ThaiRegular').fillColor('red');
-                doc.text(safeText(`${calib.myData12 || '-'} มม.`), 40, rY + 7, { width: 256, align: 'center' });
-                doc.text(safeText(`${calib.myData13 || '-'} มม.`), 296, rY + 7, { width: 256, align: 'center' });
-
-                rY += 40;
-                doc.font('ThaiRegular').fillColor('black');
-                doc.text(safeText(`หมายเหตุ : (${calib.myData14 || '-'})`), 40, rY);
-            }
-        }
-
-        // ============================================================================
-        // รวบรวมรายชื่อสถานีทั้งหมดที่เกี่ยวข้องเพื่อสร้างรายงานส่วนที่ 3 และ ส่วนที่ 4
-        // ============================================================================
-        const stationSet = new Map();
-
-        inspections.forEach(ins => {
-            const code = normalizeCode(ins.id_name);
-            if (code && !stationSet.has(code)) {
-                stationSet.set(code, {
-                    code: ins.id_name || code,
-                    name: ins.name_id || code,
-                    basin: ins.code || basin
-                });
-            }
-        });
-
-        equipmentChecks.forEach(ec => {
-            const code = normalizeCode(ec.station_code);
-            if (code && !stationSet.has(code)) {
-                stationSet.set(code, {
-                    code: ec.station_code || code,
-                    name: ec.station_name || code,
-                    basin: ec.basin || basin
-                });
-            }
-        });
-
-        // ============================================================================
-        // ส่วนที่ 3: ตารางประวัติครุภัณฑ์ประจำสถานี 4 งวด (ตามไฟล์ตัวอย่างรายงาน.pdf)
-        // ดึงข้อมูลจาก mam_equipment และ EquipmentCheck (report_mam_equipment.html)
-        // ============================================================================
-        for (const [normCode, stInfo] of stationSet.entries()) {
-            const stChecks = equipmentChecks.filter(ec => normalizeCode(ec.station_code) === normCode);
-            const stMamBase = mamEquipments.filter(m => normalizeCode(m.station_id || m.station_code) === normCode);
-
-            const periodChecks = { '1': null, '2': null, '3': null, '4': null };
-            stChecks.forEach(chk => {
-                const pNum = parsePeriodNum(chk.period);
-                if (['1', '2', '3', '4'].includes(pNum) && !periodChecks[pNum]) {
-                    periodChecks[pNum] = chk;
-                }
-            });
-
-            doc.addPage({ size: 'A4', layout: 'landscape', margin: 20 });
-
-            doc.font('ThaiBold').fontSize(12).fillColor('#0f172a');
-            doc.text(safeText(`ตารางประวัติครุภัณฑ์และผลการตรวจสอบอุปกรณ์ประจำสถานี (ฐานข้อมูล MAM) — สถานี ${stInfo.code} (${stInfo.name})`), 20, 18, { align: 'center', width: 802 });
-            doc.font('ThaiRegular').fontSize(9).fillColor('#334155');
-            doc.text(safeText(`ลุ่มน้ำ: ${stInfo.basin === 'all' ? '-' : stInfo.basin}   |   ปีงบประมาณ: ${contractYear || '-'}`), 20, 34, { align: 'center', width: 802 });
-
-            const tStartX = 20;
-            let tY = 50;
-
-            const cWidths = [22, 110, 42, 48, 42, 48, 42, 48, 42, 48, 42, 48, 42, 48, 42, 48, 40];
-            const cX = [];
-            let accX = tStartX;
-            cWidths.forEach(w => { cX.push(accX); accX += w; });
-            const totalW = accX - tStartX;
-
-            const drawMamHistoryHeader = (y) => {
-                doc.font('ThaiBold').fontSize(6.5).fillColor('black');
-                doc.rect(tStartX, y, totalW, 28).fillAndStroke('#e2e8f0', '#334155');
-                doc.fillColor('black');
-
-                doc.text(safeText('ลำดับ'), cX[0], y + 10, { width: cWidths[0], align: 'center' });
-                doc.text(safeText('รายการอุปกรณ์'), cX[1], y + 10, { width: cWidths[1], align: 'center' });
-
-                const pStarts = [2, 6, 10, 14];
-                pStarts.forEach((colIdx, pIdx) => {
-                    const groupX = cX[colIdx];
-                    const groupW = (colIdx === 14)
-                        ? (cWidths[14] + cWidths[15] + cWidths[16])
-                        : (cWidths[colIdx] + cWidths[colIdx + 1] + cWidths[colIdx + 2] + cWidths[colIdx + 3]);
-
-                    doc.moveTo(groupX, y).lineTo(groupX, y + 28).stroke();
-                    doc.text(safeText(`ประวัติครุภัณฑ์ งวด ${pIdx + 1}`), groupX, y + 3, { width: groupW, align: 'center' });
-                    doc.moveTo(groupX, y + 13).lineTo(groupX + groupW, y + 13).stroke();
-
-                    if (colIdx < 14) {
-                        const subLabels = ['ยี่ห้อ', 'รุ่น', 'Serial No.', 'หมายเหตุ/วันที่'];
-                        subLabels.forEach((lbl, sIdx) => {
-                            const scX = cX[colIdx + sIdx];
-                            const scW = cWidths[colIdx + sIdx];
-                            if (sIdx > 0) doc.moveTo(scX, y + 13).lineTo(scX, y + 28).stroke();
-                            doc.fontSize(6).text(safeText(lbl), scX, y + 17, { width: scW, align: 'center' });
-                        });
-                    } else {
-                        const subLabels4 = ['ยี่ห้อ/รุ่น', 'Serial No.', 'หมายเหตุ/วันที่'];
-                        subLabels4.forEach((lbl, sIdx) => {
-                            const scX = cX[14 + sIdx];
-                            const scW = cWidths[14 + sIdx];
-                            if (sIdx > 0) doc.moveTo(scX, y + 13).lineTo(scX, y + 28).stroke();
-                            doc.fontSize(6).text(safeText(lbl), scX, y + 17, { width: scW, align: 'center' });
-                        });
-                    }
-                });
-
-                doc.moveTo(cX[1], y).lineTo(cX[1], y + 28).stroke();
-                return y + 28;
+            return {
+                item,
+                normSt,
+                itemPNum: itemPNum || '1',
+                stCode: item.id_name || '-',
+                stName,
+                stBasin: item.code || item.basin || basinLabel,
+                equipDoc,
+                torDoc,
+                calibDoc,
+                stMamBase,
+                matrix
             };
+        });
 
-            tY = drawMamHistoryHeader(tY);
+        // ============================================================================
+        // หน้า 1: หน้าปก (Cover Page)
+        // ============================================================================
+        doc.rect(25, 25, 545, 792).lineWidth(2).stroke('#0f172a');
+        doc.rect(31, 31, 533, 780).lineWidth(0.75).stroke('#94a3b8');
 
-            STANDARD_12_EQUIPMENT_ROWS.forEach((rowDef) => {
-                const rowH = 11.2;
-                if (tY + rowH > 555) {
-                    doc.addPage({ size: 'A4', layout: 'landscape', margin: 20 });
-                    tY = drawMamHistoryHeader(20);
+        // แถบหัวปก
+        doc.rect(31, 31, 533, 16).fill('#0284c7');
+        doc.rect(31, 795, 533, 16).fill('#0284c7');
+
+        doc.font('ThaiBold').fontSize(13).fillColor('#0369a1');
+        doc.text(safeText('กรมชลประทาน  |  ฝ่ายติดตามและพยากรณ์สถานการณ์น้ำ'), 50, 120, { width: 495, align: 'center' });
+
+        doc.moveTo(140, 148).lineTo(455, 148).lineWidth(1.5).stroke('#0284c7');
+
+        doc.font('ThaiBold').fontSize(26).fillColor('#0f172a');
+        doc.text(safeText('รายงานสรุปผลการตรวจสอบ'), 50, 220, { width: 495, align: 'center' });
+        doc.text(safeText('และบำรุงรักษาสถานีโทรมาตร'), 50, 260, { width: 495, align: 'center' });
+
+        doc.font('ThaiBold').fontSize(20).fillColor('#0284c7');
+        doc.text(safeText(`ลุ่มน้ำ${basinLabel}`), 50, 325, { width: 495, align: 'center' });
+
+        // กล่องข้อมูลสรุปบนหน้าปก
+        doc.roundedRect(110, 390, 375, 125, 10).fillAndStroke('#f8fafc', '#cbd5e1');
+        doc.font('ThaiBold').fontSize(13).fillColor('#dc2626');
+        doc.text(safeText(`งวดการตรวจสอบ : ${termDisplay}`), 125, 412, { width: 345, align: 'center' });
+        doc.font('ThaiRegular').fontSize(12).fillColor('#334155');
+        doc.text(safeText(`ปีงบประมาณ : ${contractYear || '-'}`), 125, 442, { width: 345, align: 'center' });
+        doc.text(safeText(`จำนวนสถานีในรายงาน : ${stationBundle.length} สถานี`), 125, 466, { width: 345, align: 'center' });
+        doc.text(safeText(`วันที่จัดทำรายงาน : ${reportDateStr}`), 125, 490, { width: 345, align: 'center' });
+
+        doc.font('ThaiRegular').fontSize(11).fillColor('#475569');
+        doc.text(safeText('โครงการบำรุงรักษาสถานีโทรมาตร (MA System)'), 50, 710, { width: 495, align: 'center' });
+        doc.font('ThaiBold').fontSize(11).fillColor('#1e293b');
+        doc.text(safeText('เสนอ คณะกรรมการตรวจรับพัสดุ'), 50, 732, { width: 495, align: 'center' });
+
+        // ============================================================================
+        // หน้า 2: สารบัญ (จองหน้าไว้ แล้วกลับมาเติมเลขหน้าจริงในขั้นตอนสุดท้าย)
+        // ============================================================================
+        doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+        const tocPageIndex = currentPageIndex();
+
+        // ============================================================================
+        // หน้า 3: รายงานสรุปภาพรวมสถานีโทรมาตร (KPI Summary + ตารางเมทริกซ์ 19 คอลัมน์)
+        // ============================================================================
+        doc.addPage({ size: 'A4', layout: 'portrait', margin: 25 });
+        const summaryStartPageIdx = currentPageIndex();
+        tocEntries.push({
+            level: 1,
+            title: `ส่วนที่ 1 รายงานสรุปภาพรวมสถานีโทรมาตร ลุ่มน้ำ${basinLabel}`,
+            pageIndex: summaryStartPageIdx
+        });
+
+        doc.font('ThaiBold').fontSize(17).fillColor('#0f172a');
+        doc.text(safeText(`รายงานสรุปสถานีโทรมาตร ลุ่มน้ำ${basinLabel}`), 25, 25, { width: 545, align: 'center' });
+        doc.font('ThaiBold').fontSize(12).fillColor('#dc2626');
+        doc.text(safeText(`งวดการตรวจสอบ : ${termDisplay}`), 25, 50, { width: 545, align: 'center' });
+
+        // คำนวณตัวเลขสรุป 6 บรรทัด (ตรงตามตัวอย่างหน้า 3)
+        const inspectedCount = stationBundle.length;
+        const totalStationsVal = totalBasinStations > 0 ? totalBasinStations : inspectedCount;
+        const maStationsVal = maStationCount > 0 ? maStationCount : inspectedCount;
+        const cleanPassCount = stationBundle.filter(b => b.matrix.cleanOk).length;
+        const calibPassCount = stationBundle.filter(b => b.matrix.calibWlOk && b.matrix.calibROk).length;
+        const readyCount = stationBundle.filter(b => b.matrix.readyOk).length;
+
+        const kpiRows = [
+            { label: 'สถานีทั้งหมด', val: totalStationsVal, unit: 'สถานี' },
+            { label: 'สถานีทำ MA', val: maStationsVal, unit: 'สถานี' },
+            { label: 'ตรวจงาน MA', val: inspectedCount, unit: 'สถานี' },
+            { spacer: true },
+            { label: 'การทำความสะอาด กำจัดวัชพืชและแมลง(ผ่าน)', val: cleanPassCount, unit: 'สถานี' },
+            { label: 'การตรวจสอบและสอบเทียบอุปกรณ์(ผ่าน)', val: calibPassCount, unit: 'สถานี' },
+            { spacer: true },
+            { label: 'พร้อมใช้งาน', val: readyCount, unit: 'สถานี' }
+        ];
+
+        const kpiX = 112;
+        const kpiW = [260, 55, 55];
+        const kpiTotalW = kpiW[0] + kpiW[1] + kpiW[2];
+        let kpiY = 74;
+
+        kpiRows.forEach(row => {
+            const rh = row.spacer ? 12 : 18;
+            doc.rect(kpiX, kpiY, kpiTotalW, rh).lineWidth(0.6).stroke('#94a3b8');
+            doc.moveTo(kpiX + kpiW[0], kpiY).lineTo(kpiX + kpiW[0], kpiY + rh).stroke('#94a3b8');
+            doc.moveTo(kpiX + kpiW[0] + kpiW[1], kpiY).lineTo(kpiX + kpiW[0] + kpiW[1], kpiY + rh).stroke('#94a3b8');
+            if (!row.spacer) {
+                doc.font('ThaiRegular').fontSize(9).fillColor('#0f172a');
+                doc.text(safeText(row.label), kpiX + 6, kpiY + 3, { width: kpiW[0] - 10, align: 'left', lineBreak: false });
+                doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
+                doc.text(safeText(`${row.val}`), kpiX + kpiW[0], kpiY + 3, { width: kpiW[1], align: 'center', lineBreak: false });
+                doc.font('ThaiRegular').fontSize(9).fillColor('#0f172a');
+                doc.text(safeText(row.unit), kpiX + kpiW[0] + kpiW[1] + 6, kpiY + 3, { width: kpiW[2] - 8, align: 'left', lineBreak: false });
+            }
+            kpiY += rh;
+        });
+
+        // ตารางเมทริกซ์ 19 คอลัมน์ (หัวตารางแนวตั้งตรงตามตัวอย่างหน้า 3)
+        const matrixHeaders = [
+            'พร้อมใช้งาน', 'ความสะอาด', 'สอบเทียบ WL', 'สอบเทียบ R', 'ระบบไฟฟ้า',
+            'RTU', 'Modem', 'PowerSupply', 'กล้อง CCTV', 'เครื่องวัดน้ำฝน',
+            'เครื่องวัดระดับน้ำ', 'ท่อลม', 'สายสลิง', 'แบตเตอรี่',
+            'ข้อมูลอุปกรณ์ผิด', 'อุปกรณ์ที่หายไป', 'งานเพิ่มเติม'
+        ];
+        const mStartX = 25;
+        const mWidths = [24, 62, ...Array(17).fill(27)];
+        const mX = [];
+        let mAccX = mStartX;
+        mWidths.forEach(w => { mX.push(mAccX); mAccX += w; });
+        const mTotalW = mAccX - mStartX; // 545pt
+        const mHeaderH = 92;
+
+        const drawMatrixHeader = (yPos) => {
+            doc.rect(mStartX, yPos, mTotalW, mHeaderH).fillAndStroke('#f8fafc', '#94a3b8');
+            mX.forEach((x, idx) => {
+                if (idx > 0) doc.moveTo(x, yPos).lineTo(x, yPos + mHeaderH).lineWidth(0.6).stroke('#94a3b8');
+            });
+            doc.font('ThaiBold').fontSize(8.5).fillColor('#0f172a');
+            doc.text(safeText('ลำดับ'), mX[0], yPos + mHeaderH - 16, { width: mWidths[0], align: 'center' });
+            doc.text(safeText('รหัส'), mX[1], yPos + mHeaderH - 16, { width: mWidths[1], align: 'center' });
+
+            // วาดข้อความหัวตารางหมุนแนวตั้ง 90 องศา
+            matrixHeaders.forEach((label, idx) => {
+                const colIdx = idx + 2;
+                const cellX = mX[colIdx];
+                const cellW = mWidths[colIdx];
+                doc.save();
+                doc.translate(cellX + cellW / 2 - 4, yPos + mHeaderH - 5);
+                doc.rotate(-90);
+                doc.font('ThaiRegular').fontSize(8).fillColor('#0f172a');
+                doc.text(safeText(label), 0, 0, { width: mHeaderH - 10, align: 'left', lineBreak: false });
+                doc.restore();
+            });
+            return yPos + mHeaderH;
+        };
+
+        let mY = drawMatrixHeader(kpiY + 12);
+
+        if (stationBundle.length === 0) {
+            doc.rect(mStartX, mY, mTotalW, 28).stroke('#94a3b8');
+            doc.font('ThaiRegular').fontSize(9.5).fillColor('#64748b');
+            doc.text(safeText('ไม่พบข้อมูลการตรวจสอบสถานีตามเงื่อนไขที่เลือก'), mStartX, mY + 8, { width: mTotalW, align: 'center' });
+        } else {
+            const mRowH = 18;
+            stationBundle.forEach((b, idx) => {
+                if (mY + mRowH > 795) {
+                    doc.addPage({ size: 'A4', layout: 'portrait', margin: 25 });
+                    mY = drawMatrixHeader(30);
                 }
 
-                if (rowDef.isHeader) {
-                    doc.rect(tStartX, tY, totalW, rowH).fillAndStroke('#f8fafc', '#64748b');
-                } else {
-                    doc.rect(tStartX, tY, totalW, rowH).stroke('#94a3b8');
-                }
+                doc.rect(mStartX, mY, mTotalW, mRowH).lineWidth(0.5).stroke('#94a3b8');
 
-                cX.forEach((x, idx) => {
-                    if (idx > 0) doc.moveTo(x, tY).lineTo(x, tY + rowH).stroke('#cbd5e1');
+                // ลำดับ + รหัสสถานี
+                doc.font('ThaiRegular').fontSize(8).fillColor('#0f172a');
+                doc.text(safeText(`${idx + 1}`), mX[0], mY + 4, { width: mWidths[0], align: 'center', lineBreak: false });
+                doc.font('ThaiBold').fontSize(7.5).fillColor('#0f172a');
+                doc.text(safeText(String(b.stCode).substring(0, 12)), mX[1] + 2, mY + 4, { width: mWidths[1] - 4, align: 'center', lineBreak: false });
+
+                // 17 ช่องสถานะ ✓ / ✗
+                b.matrix.columns.forEach((isOk, cIdx) => {
+                    const colIdx = cIdx + 2;
+                    const cx = mX[colIdx];
+                    const cw = mWidths[colIdx];
+                    if (!isOk) {
+                        doc.rect(cx + 0.4, mY + 0.4, cw - 0.8, mRowH - 0.8).fill('#ef4444');
+                        drawCross(doc, cx + cw / 2, mY + mRowH / 2, 3.8, '#ffffff');
+                    } else {
+                        drawCheckmark(doc, cx + cw / 2, mY + mRowH / 2, 4.2, '#1e293b');
+                    }
                 });
 
-                doc.fillColor('#0f172a').font(rowDef.isHeader ? 'ThaiBold' : 'ThaiRegular').fontSize(6.2);
-                doc.text(safeText(rowDef.no || ''), cX[0], tY + 2, { width: cWidths[0], align: 'center' });
-                doc.text(safeText(rowDef.name), cX[1] + 3, tY + 2, { width: cWidths[1] - 4, align: 'left', lineBreak: false });
+                // เส้นแบ่งคอลัมน์
+                mX.forEach((x, cIdx) => {
+                    if (cIdx > 0) doc.moveTo(x, mY).lineTo(x, mY + mRowH).lineWidth(0.5).stroke('#94a3b8');
+                });
 
-                if (!rowDef.isHeader) {
-                    const baseItem = matchEquipmentToRow(stMamBase, rowDef);
-
-                    ['1', '2', '3'].forEach((pKey, pIdx) => {
-                        const baseCol = 2 + pIdx * 4;
-                        const chkDoc = periodChecks[pKey];
-                        const chkItem = chkDoc ? matchEquipmentToRow(chkDoc.items || [], rowDef) : null;
-                        const itemToUse = chkItem || baseItem;
-
-                        if (itemToUse) {
-                            const brand = String(itemToUse.brand || '-').substring(0, 12);
-                            const model = String(itemToUse.model || '-').substring(0, 14);
-                            const sn = String(itemToUse.serial_number || '-').substring(0, 14);
-                            let statusNote = '-';
-                            if (chkItem) {
-                                const st = chkItem.inspected_status || chkItem.mam_status || 'ปกติ';
-                                const dStr = getShortThaiDate(chkDoc.timestamp);
-                                statusNote = `${st} (${dStr})`;
-                            } else if (baseItem && pKey === '1') {
-                                statusNote = baseItem.mam_status || 'ทะเบียน MAM';
-                            }
-
-                            doc.font('ThaiRegular').fontSize(5.5).fillColor('#1e293b');
-                            doc.text(safeText(brand), cX[baseCol] + 1, tY + 2, { width: cWidths[baseCol] - 2, align: 'center', lineBreak: false });
-                            doc.text(safeText(model), cX[baseCol + 1] + 1, tY + 2, { width: cWidths[baseCol + 1] - 2, align: 'center', lineBreak: false });
-                            doc.text(safeText(sn), cX[baseCol + 2] + 1, tY + 2, { width: cWidths[baseCol + 2] - 2, align: 'center', lineBreak: false });
-
-                            const isBad = statusNote.includes('ชำรุด');
-                            doc.fillColor(isBad ? '#dc2626' : '#0f172a');
-                            doc.text(safeText(statusNote), cX[baseCol + 3] + 1, tY + 2, { width: cWidths[baseCol + 3] - 2, align: 'center', lineBreak: false });
-                        }
-                    });
-
-                    // งวดที่ 4
-                    const chkDoc4 = periodChecks['4'];
-                    const chkItem4 = chkDoc4 ? matchEquipmentToRow(chkDoc4.items || [], rowDef) : null;
-                    const item4 = chkItem4 || baseItem;
-                    if (item4 && chkItem4) {
-                        const bm = `${item4.brand || '-'}/${item4.model || '-'}`.substring(0, 14);
-                        const sn = String(item4.serial_number || '-').substring(0, 14);
-                        const st = chkItem4.inspected_status || 'ปกติ';
-                        const dStr = getShortThaiDate(chkDoc4.timestamp);
-                        doc.font('ThaiRegular').fontSize(5.5).fillColor('#1e293b');
-                        doc.text(safeText(bm), cX[14] + 1, tY + 2, { width: cWidths[14] - 2, align: 'center', lineBreak: false });
-                        doc.text(safeText(sn), cX[15] + 1, tY + 2, { width: cWidths[15] - 2, align: 'center', lineBreak: false });
-                        doc.text(safeText(`${st} (${dStr})`), cX[16] + 1, tY + 2, { width: cWidths[16] - 2, align: 'center', lineBreak: false });
-                    }
-                }
-
-                tY += rowH;
+                mY += mRowH;
             });
-
-            doc.font('ThaiBold').fontSize(7.5).fillColor('#334155');
-            doc.text(safeText('ภาคผนวก : ข้อมูลทะเบียนอุปกรณ์ซิงก์จากระบบ MAM อัตโนมัติ และบันทึกผลการตรวจเช็ครายงวดโดยคณะกรรมการตรวจรับพัสดุ'), tStartX, tY + 5);
         }
 
         // ============================================================================
-        // ส่วนที่ 4: รายงานผลการตรวจสอบอุปกรณ์สนามรายสถานี (จาก report_inspection.html)
-        // สำหรับคณะกรรมการตรวจรับพัสดุใช้แนบเป็นหลักฐานตรวจรับงานพร้อมช่องลงนาม
+        // รายละเอียดแต่ละสถานี (หน้า 4: แบบฟอร์มตรวจรับ, หน้า 5: สอบเทียบ, หน้า 6: ประวัติครุภัณฑ์, หน้า 7: อุปกรณ์ที่หายไป)
         // ============================================================================
-        for (const item of inspections) {
+        if (stationBundle.length > 0) {
+            tocEntries.push({
+                level: 1,
+                title: 'ส่วนที่ 2 รายละเอียดผลการตรวจสอบรายสถานี',
+                pageIndex: null
+            });
+        }
+
+        for (let sIdx = 0; sIdx < stationBundle.length; sIdx++) {
+            const bundle = stationBundle[sIdx];
+            const { item, stCode, stName, stBasin, itemPNum, equipDoc, torDoc, calibDoc, stMamBase, matrix } = bundle;
+
+            // ------------------------------------------------------------------------
+            // หน้า 4 (ต่อสถานี): แบบฟอร์มบันทึกผลการตรวจสอบอุปกรณ์สนามและตรวจรับงานรายสถานี
+            // ------------------------------------------------------------------------
             doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+            tocEntries.push({
+                level: 2,
+                title: `2.${sIdx + 1} สถานี ${stCode} — ${stName}`,
+                pageIndex: currentPageIndex()
+            });
 
-            const stCode = item.id_name || '-';
-            const stName = item.name_id || '-';
-            const normSt = normalizeCode(stCode);
-            const torDoc = torChecks.find(t => normalizeCode(t.station_id) === normSt);
-
-            // กรอบหัวกระดาษทางการ
-            doc.rect(30, 30, 535, 52).fillAndStroke('#f8fafc', '#1e293b');
-            doc.font('ThaiBold').fontSize(13).fillColor('#0f172a');
-            doc.text(safeText('แบบฟอร์มบันทึกผลการตรวจสอบอุปกรณ์สนามและตรวจรับงานรายสถานี (สำหรับคณะกรรมการ)'), 35, 36, { width: 525, align: 'center' });
-            doc.font('ThaiRegular').fontSize(9.5).fillColor('#334155');
-            doc.text(safeText(`โครงการบำรุงรักษาสถานีโทรมาตร กรมชลประทาน  |  งวดงาน: ${item.saya || term}  |  วันที่ตรวจ: ${getThaiDate(item.timestamp || item.createdAt)}`), 35, 56, { width: 525, align: 'center' });
+            // กรอบหัวกระดาษทางการ (แก้ปัญหาข้อความทับกัน 100%)
+            doc.rect(30, 24, 535, 46).fillAndStroke('#f8fafc', '#1e293b');
+            doc.font('ThaiBold').fontSize(11.5).fillColor('#0f172a');
+            doc.text(safeText('แบบฟอร์มบันทึกผลการตรวจสอบอุปกรณ์สนามและตรวจรับงานรายสถานี (สำหรับคณะกรรมการ)'), 34, 30, { width: 527, align: 'center', lineBreak: false });
+            doc.font('ThaiRegular').fontSize(8.5).fillColor('#334155');
+            doc.text(safeText(`โครงการบำรุงรักษาสถานีโทรมาตร กรมชลประทาน  |  งวดงาน: ${item.saya || `งวดที่${itemPNum}`}  |  วันที่ตรวจ: ${getThaiDate(item.timestamp || item.createdAt)}`), 34, 49, { width: 527, align: 'center', lineBreak: false });
 
             // กล่องข้อมูลสถานี
-            let yPos = 90;
-            doc.rect(30, yPos, 535, 42).stroke('#94a3b8');
-            doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
-            doc.text(safeText(`รหัสสถานี: ${stCode}`), 38, yPos + 6);
-            doc.text(safeText(`ชื่อสถานี: ${stName}`), 170, yPos + 6);
-            doc.text(safeText(`กลุ่มลุ่มน้ำ: ${item.code || basin}`), 410, yPos + 6);
+            let yPos = 75;
+            doc.rect(30, yPos, 535, 38).lineWidth(0.75).stroke('#94a3b8');
+            doc.font('ThaiBold').fontSize(9).fillColor('#0f172a');
+            doc.text(safeText(`รหัสสถานี: ${stCode}`), 38, yPos + 5, { width: 130, lineBreak: false });
+            doc.text(safeText(`ชื่อสถานี: ${String(stName).substring(0, 34)}`), 170, yPos + 5, { width: 230, lineBreak: false });
+            doc.text(safeText(`กลุ่มลุ่มน้ำ: ${stBasin}`), 405, yPos + 5, { width: 155, lineBreak: false });
 
-            doc.font('ThaiRegular').fontSize(8.5).fillColor('#334155');
+            doc.font('ThaiRegular').fontSize(8).fillColor('#334155');
             const latLonStr = (item.lat && item.lon) ? `${item.lat}, ${item.lon}` : 'ไม่ระบุ';
-            doc.text(safeText(`พิกัด GPS: ${latLonStr}  |  สถานที่: ${(item.geoAddress || '-').substring(0, 75)}`), 38, yPos + 23);
+            doc.text(safeText(`พิกัด GPS: ${latLonStr}  |  สถานที่: ${String(item.geoAddress || '-').substring(0, 75)}`), 38, yPos + 21, { width: 520, lineBreak: false });
 
-            // ตาราง 체크ลิสต์ 26 รายการจาก report_inspection.html (แบ่ง 2 คอลัมน์ซ้าย-ขวา)
-            yPos += 52;
-            doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
+            // ส่วนที่ 1: ตารางผลการตรวจสอบสภาพสถานีและอุปกรณ์สนาม (3 ข้อหลัก + อุปกรณ์จาก MAM สูงสุด 30 รายการ แบ่งซ้าย-ขวา)
+            yPos = 119;
+            doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
             doc.text(safeText('1. ผลการตรวจสอบสภาพสถานีและอุปกรณ์สนาม (ข้อมูลจากระบบตรวจอุปกรณ์สนาม)'), 30, yPos);
-            yPos += 16;
+            yPos += 14;
 
-            const keysList = equipmentMap ? Object.keys(equipmentMap) : [];
-            const half = Math.ceil(keysList.length / 2);
+            const checklistRows = [
+                { name: 'ความสะอาด', status: matrix.cleanOk ? 'ผ่าน' : 'ไม่ผ่าน', isBad: !matrix.cleanOk, isWrongInfo: false },
+                { name: 'สอบเทียบระดับน้ำ', status: matrix.calibWlOk ? 'ผ่าน' : 'ไม่ผ่าน', isBad: !matrix.calibWlOk, isWrongInfo: false },
+                { name: 'สอบเทียบน้ำฝน', status: matrix.calibROk ? 'ผ่าน' : 'ไม่ผ่าน', isBad: !matrix.calibROk, isWrongInfo: false }
+            ];
 
-            const drawEquipGridSide = (startXPos, startYPos, sliceKeys, startIdx) => {
-                doc.rect(startXPos, startYPos, 262, 18).fillAndStroke('#e2e8f0', '#475569');
-                doc.font('ThaiBold').fontSize(8).fillColor('black');
-                doc.text(safeText('ลำดับ'), startXPos, startYPos + 4, { width: 28, align: 'center' });
-                doc.text(safeText('รายการตรวจสอบ'), startXPos + 30, startYPos + 4, { width: 155, align: 'left' });
-                doc.text(safeText('ผลการตรวจ'), startXPos + 185, startYPos + 4, { width: 75, align: 'center' });
+            const activeEquipItems = matrix.mamItems.length > 0
+                ? matrix.mamItems
+                : stMamBase.filter(m => ['ใช้งานได้', 'ใช้งานไม่ได้', 'ปกติ', 'ขัดข้อง', 'ชำรุด'].includes(String(m.mam_status || '').trim()));
 
-                let curY = startYPos + 18;
-                sliceKeys.forEach((k, idx) => {
-                    const label = equipmentMap[k] || k;
-                    const rawVal = item[k];
-                    const broken = isBrokenValue(rawVal);
-                    const statusStr = broken ? 'ชำรุด / ไม่ผ่าน' : 'ปกติ / ผ่าน';
+            if (activeEquipItems.length > 0) {
+                activeEquipItems.slice(0, 27).forEach(eq => {
+                    const normSt = normalizeEquipStatus(eq.inspected_status || eq.mam_status);
+                    const labelParts = [eq.category || '-'];
+                    if (eq.model && eq.model !== '-') labelParts.push(`(${String(eq.model).substring(0, 14)})`);
+                    checklistRows.push({
+                        name: labelParts.join(' '),
+                        status: normSt,
+                        isBad: normSt === 'ขัดข้อง' || normSt === 'หายไป',
+                        isWrongInfo: normSt === 'แก้ไขข้อมูล' || eq.is_wrong_info === true
+                    });
+                });
+            } else if (equipmentMap) {
+                Object.keys(equipmentMap)
+                    .filter(k => !['clean', 'wl', 'wl1', 'r'].includes(k))
+                    .slice(0, 27)
+                    .forEach(k => {
+                        const broken = isBrokenValue(item[k]);
+                        checklistRows.push({
+                            name: equipmentMap[k],
+                            status: broken ? 'ขัดข้อง' : 'ปกติ',
+                            isBad: broken,
+                            isWrongInfo: false
+                        });
+                    });
+            }
 
-                    doc.rect(startXPos, curY, 262, 15).stroke('#cbd5e1');
-                    doc.font('ThaiRegular').fontSize(7.5).fillColor('#0f172a');
-                    doc.text(safeText(`${startIdx + idx + 1}`), startXPos, curY + 3, { width: 28, align: 'center' });
-                    doc.text(safeText(label), startXPos + 32, curY + 3, { width: 150, align: 'left' });
+            const totalRows = checklistRows.length;
+            const halfRows = Math.max(Math.ceil(totalRows / 2), 1);
+            const cRowH = 12.8;
+            let hasAnyStar = false;
 
-                    doc.font('ThaiBold').fillColor(broken ? '#dc2626' : '#15803d');
-                    doc.text(safeText(statusStr), startXPos + 185, curY + 3, { width: 75, align: 'center' });
-                    curY += 15;
+            const drawEquipCol = (startXPos, startYPos, rowsSlice, startNum) => {
+                doc.rect(startXPos, startYPos, 264, 16).fillAndStroke('#f1f5f9', '#334155');
+                doc.moveTo(startXPos + 28, startYPos).lineTo(startXPos + 28, startYPos + 16).stroke('#334155');
+                doc.moveTo(startXPos + 196, startYPos).lineTo(startXPos + 196, startYPos + 16).stroke('#334155');
+                doc.font('ThaiBold').fontSize(7.5).fillColor('#0f172a');
+                doc.text(safeText('ลำดับ'), startXPos, startYPos + 3, { width: 28, align: 'center' });
+                doc.text(safeText('รายการตรวจสอบ'), startXPos + 32, startYPos + 3, { width: 162, align: 'left' });
+                doc.text(safeText('ผลการตรวจสอบ'), startXPos + 196, startYPos + 3, { width: 68, align: 'center' });
+
+                let curY = startYPos + 16;
+                rowsSlice.forEach((r, i) => {
+                    doc.rect(startXPos, curY, 264, cRowH).lineWidth(0.5).stroke('#94a3b8');
+                    doc.moveTo(startXPos + 28, curY).lineTo(startXPos + 28, curY + cRowH).stroke('#94a3b8');
+                    doc.moveTo(startXPos + 196, curY).lineTo(startXPos + 196, curY + cRowH).stroke('#94a3b8');
+
+                    doc.font('ThaiRegular').fontSize(7.2).fillColor('#0f172a');
+                    doc.text(safeText(`${startNum + i + 1}`), startXPos, curY + 2, { width: 28, align: 'center', lineBreak: false });
+
+                    const maxNameLen = r.isWrongInfo ? 28 : 34;
+                    const displayName = String(r.name || '-').substring(0, maxNameLen);
+                    doc.text(safeText(displayName), startXPos + 31, curY + 2, { width: r.isWrongInfo ? 150 : 162, align: 'left', lineBreak: false });
+
+                    if (r.isWrongInfo) {
+                        hasAnyStar = true;
+                        drawRedStar(doc, startXPos + 188, curY + cRowH / 2, 4, '#ef4444');
+                    }
+
+                    const statusColor = r.isBad ? '#dc2626' : (r.isWrongInfo ? '#d97706' : '#15803d');
+                    doc.font('ThaiBold').fontSize(7.2).fillColor(statusColor);
+                    doc.text(safeText(r.status), startXPos + 196, curY + 2, { width: 68, align: 'center', lineBreak: false });
+
+                    curY += cRowH;
                 });
                 return curY;
             };
 
-            const leftBottomY = drawEquipGridSide(30, yPos, keysList.slice(0, half), 0);
-            const rightBottomY = drawEquipGridSide(303, yPos, keysList.slice(half), half);
-            yPos = Math.max(leftBottomY, rightBottomY) + 10;
+            const leftEnd = drawEquipCol(30, yPos, checklistRows.slice(0, halfRows), 0);
+            const rightEnd = drawEquipCol(301, yPos, checklistRows.slice(halfRows), halfRows);
+            yPos = Math.max(leftEnd, rightEnd) + 4;
 
-            // สรุปผลการประเมินตาม TOR และหมายเหตุหน้างาน
-            doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
-            doc.text(safeText('2. สรุปผลการตรวจรับงานตาม TOR และข้อคิดเห็นคณะกรรมการ'), 30, yPos);
-            yPos += 15;
-
-            doc.rect(30, yPos, 535, 58).fillAndStroke('#f8fafc', '#94a3b8');
-            doc.font('ThaiBold').fontSize(8.5).fillColor('#0f172a');
-            doc.text(safeText(`หมายเหตุผู้ตรวจสอบ (หน้างาน): `), 38, yPos + 6, { continued: true })
-               .font('ThaiRegular').text(safeText(item.note || '-'));
-
-            doc.font('ThaiBold').text(safeText(`ข้อคิดเห็นกรรมการตรวจรับ: `), 38, yPos + 22, { continued: true })
-               .font('ThaiRegular').text(safeText(item.note2 || (torDoc ? torDoc.committee_note : '-') || '-'));
-
-            let torSummaryStr = 'ผ่านเกณฑ์การตรวจรับตามเงื่อนไข TOR (ทำความสะอาด, สอบเทียบ, ตรวจสอบอุปกรณ์)';
-            if (torDoc && Array.isArray(torDoc.evaluations) && torDoc.evaluations.length > 0) {
-                torSummaryStr = torDoc.evaluations.map(ev => `${ev.task_name}: ${ev.result || 'ผ่าน'}`).join('  |  ');
+            if (hasAnyStar) {
+                drawRedStar(doc, 36, yPos + 5, 3.8, '#ef4444');
+                doc.font('ThaiBold').fontSize(7.2).fillColor('#dc2626');
+                doc.text(safeText('หมายเหตุ: สัญลักษณ์ดาวแดง หมายถึง ข้อมูลยี่ห้อ/รุ่น/S/N ในทะเบียน MAM ไม่ตรงกับหน้างาน (ต้องแก้ไขข้อมูล)'), 44, yPos + 1);
+                yPos += 13;
             }
-            doc.font('ThaiBold').text(safeText(`สรุปผลประเมิน TOR: `), 38, yPos + 38, { continued: true })
-               .font('ThaiRegular').fillColor('#0369a1').text(safeText(torSummaryStr));
 
-            yPos += 68;
+            // ส่วนงานเพิ่มเติม (Extra TOR Tasks — ตรงตามตัวอย่างหน้า 4)
+            yPos += 4;
+            doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
+            doc.text(safeText('2. งานเพิ่มเติม (ตามข้อกำหนด TOR)'), 30, yPos);
+            yPos += 13;
 
-            // แสดงรูปภาพประกอบการตรวจสอบสถานี (สูงสุด 4 รูปจาก item.photos)
-            doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
+            const drawExtraHeader = (ey) => {
+                doc.rect(30, ey, 535, 15).fillAndStroke('#f1f5f9', '#334155');
+                doc.moveTo(62, ey).lineTo(62, ey + 15).stroke('#334155');
+                doc.moveTo(475, ey).lineTo(475, ey + 15).stroke('#334155');
+                doc.font('ThaiBold').fontSize(7.5).fillColor('#0f172a');
+                doc.text(safeText('ลำดับ'), 30, ey + 3, { width: 32, align: 'center' });
+                doc.text(safeText('รายการตรวจสอบ'), 68, ey + 3, { width: 400, align: 'left' });
+                doc.text(safeText('ผลการตรวจสอบ'), 475, ey + 3, { width: 90, align: 'center' });
+                return ey + 15;
+            };
+
+            yPos = drawExtraHeader(yPos);
+            const extraList = matrix.extraEvals || [];
+            if (extraList.length === 0) {
+                doc.rect(30, yPos, 535, 14).lineWidth(0.5).stroke('#94a3b8');
+                doc.font('ThaiRegular').fontSize(7.5).fillColor('#64748b');
+                doc.text(safeText('- ไม่มีรายการงานเพิ่มเติมในงวดนี้ -'), 30, yPos + 3, { width: 535, align: 'center' });
+                yPos += 14;
+            } else {
+                const exRowH = 13.2;
+                extraList.forEach((ev, eIdx) => {
+                    if (yPos + exRowH > 780) {
+                        doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+                        yPos = drawExtraHeader(30);
+                    }
+                    const resText = ev.result || 'ผ่าน';
+                    const isExFail = isBrokenValue(resText);
+                    const isExWait = resText === 'รอดำเนินการ' || resText === 'รอแก้ไข';
+
+                    doc.rect(30, yPos, 535, exRowH).lineWidth(0.5).stroke('#94a3b8');
+                    doc.moveTo(62, yPos).lineTo(62, yPos + exRowH).stroke('#94a3b8');
+                    doc.moveTo(475, yPos).lineTo(475, yPos + exRowH).stroke('#94a3b8');
+
+                    doc.font('ThaiRegular').fontSize(7.3).fillColor('#0f172a');
+                    doc.text(safeText(`${eIdx + 1}`), 30, yPos + 2, { width: 32, align: 'center', lineBreak: false });
+                    doc.text(safeText(String(ev.task_name || '-').substring(0, 95)), 66, yPos + 2, { width: 405, align: 'left', lineBreak: false });
+
+                    doc.font('ThaiBold').fontSize(7.3).fillColor(isExFail ? '#dc2626' : (isExWait ? '#d97706' : '#15803d'));
+                    doc.text(safeText(resText), 475, yPos + 2, { width: 90, align: 'center', lineBreak: false });
+                    yPos += exRowH;
+                });
+            }
+
+            // ตรวจพื้นที่สำหรับกล่องหมายเหตุ + รูปถ่าย 4 รูป + ลายเซ็น
+            if (yPos + 210 > 805) {
+                doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+                yPos = 30;
+            }
+
+            // กล่องหมายเหตุ (สีเทาอ่อนตามตัวอย่างหน้า 4)
+            yPos += 8;
+            const noteParts = [];
+            if (item.note && item.note !== '-') noteParts.push(`ผู้ตรวจสอบ: ${item.note}`);
+            const commNote = item.note2 && item.note2 !== '-' ? item.note2 : (torDoc && torDoc.committee_note ? torDoc.committee_note : '');
+            if (commNote && commNote !== '-') noteParts.push(`กรรมการ: ${commNote}`);
+            const combinedNote = noteParts.join('  |  ') || '-';
+
+            doc.rect(30, yPos, 535, 34).fillAndStroke('#e2e8f0', '#cbd5e1');
+            doc.font('ThaiBold').fontSize(8.2).fillColor('#1e293b');
+            doc.text(safeText(`หมายเหตุ : `), 38, yPos + 6, { width: 518, continued: true })
+               .font('ThaiRegular').text(safeText(combinedNote.substring(0, 170)), { width: 518, height: 24, ellipsis: true });
+            yPos += 42;
+
+            // ส่วนที่ 3: ประมวลภาพถ่าย 4 รูป
+            doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
             doc.text(safeText('3. ประมวลภาพถ่ายการปฏิบัติงานและตรวจสอบอุปกรณ์ประจำสถานี'), 30, yPos);
-            yPos += 15;
+            yPos += 14;
 
             const photos = Array.isArray(item.photos) ? item.photos.slice(0, 4) : [];
             const boxW = 128;
-            const boxH = 92;
+            const boxH = 82;
             for (let pIdx = 0; pIdx < 4; pIdx++) {
                 const bx = 30 + pIdx * (boxW + 7.5);
-                doc.rect(bx, yPos, boxW, boxH).stroke('#94a3b8');
+                doc.rect(bx, yPos, boxW, boxH).lineWidth(0.75).stroke('#94a3b8');
                 const ph = photos[pIdx];
                 const phUrl = ph ? (ph.thumbnailUrl || ph.webViewLink || ph.url || '') : '';
-                if (phUrl) {
-                    await renderCalibImage(phUrl, bx, yPos, boxW, boxH);
-                } else {
-                    doc.font('ThaiRegular').fontSize(7.5).fillColor('#94a3b8')
-                       .text(safeText(`รูปประกอบที่ ${pIdx + 1}`), bx, yPos + 40, { width: boxW, align: 'center' });
+                await renderImageBox(phUrl, bx, yPos, boxW, boxH, `รูปประกอบที่ ${pIdx + 1}`);
+            }
+
+            yPos += boxH + 14;
+
+            // ช่องลงนามคณะกรรมการตรวจรับพัสดุ
+            const sigW = 170;
+            const sigPositions = [35, 212, 390];
+            const sigRoles = ['ประธานกรรมการตรวจรับพัสดุ', 'กรรมการตรวจรับพัสดุ', 'กรรมการหรือตัวแทนกรรมการ'];
+            sigPositions.forEach((sx, idx) => {
+                doc.font('ThaiRegular').fontSize(8).fillColor('#0f172a');
+                doc.text(safeText('ลงชื่อ ......................................................'), sx, yPos + 6, { width: sigW, align: 'center' });
+                doc.text(safeText('( ...................................................... )'), sx, yPos + 22, { width: sigW, align: 'center' });
+                doc.font('ThaiBold').fontSize(8).text(safeText(sigRoles[idx]), sx, yPos + 37, { width: sigW, align: 'center' });
+                doc.font('ThaiRegular').fontSize(7.5).text(safeText('วันที่ ......... / ......................... / .............'), sx, yPos + 51, { width: sigW, align: 'center' });
+            });
+
+            // ------------------------------------------------------------------------
+            // หน้า 5 (ต่อสถานี): รายงานสอบเทียบระดับน้ำ + น้ำฝน (รวม 2 ส่วนในหน้าเดียวตามตัวอย่างหน้า 5)
+            // ------------------------------------------------------------------------
+            if (calibDoc) {
+                doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+                const calibDate = calibDoc.timestamp || calibDoc.createdAt || new Date();
+
+                // 1. สอบเทียบระดับน้ำ (ครึ่งบน)
+                doc.font('ThaiBold').fontSize(13).fillColor('#0f172a');
+                doc.text(safeText(`1. สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดระดับน้ำ สถานี “${calibDoc.myData1 || stCode}”`), 40, 32);
+                doc.font('ThaiRegular').fontSize(10.5).fillColor('#1e293b');
+                doc.text(safeText(`วันที่บันทึกค่า ${getThaiDate(calibDate)}`), 40, 52);
+                doc.font('ThaiBold').fontSize(10.5);
+                doc.text(safeText(`ครั้งที่ 1 เวลา ${getThaiTime(calibDate)} น.`), 40, 70);
+
+                let cY = 88;
+                doc.rect(40, cY, 171, 20).stroke('#334155');
+                doc.rect(211, cY, 171, 20).stroke('#334155');
+                doc.rect(382, cY, 171, 20).stroke('#334155');
+                doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
+                doc.text(safeText('รูปที่ 1 ค่าแผ่นวัดระดับน้ำ'), 40, cY + 4, { width: 171, align: 'center' });
+                doc.text(safeText('รูปที่ 2 ค่า RTU'), 211, cY + 4, { width: 171, align: 'center' });
+                doc.text(safeText('รูปที่ 3 Website'), 382, cY + 4, { width: 171, align: 'center' });
+
+                cY += 20;
+                doc.rect(40, cY, 171, 130).stroke('#334155');
+                doc.rect(211, cY, 171, 130).stroke('#334155');
+                doc.rect(382, cY, 171, 130).stroke('#334155');
+                await renderImageBox(calibDoc.myFileUrl, 40, cY, 171, 130);
+                await renderImageBox(calibDoc.myFileUrl2, 211, cY, 171, 130);
+                await renderImageBox(calibDoc.myFileUrl3, 382, cY, 171, 130);
+
+                cY += 130;
+                doc.rect(40, cY, 171, 22).stroke('#334155');
+                doc.rect(211, cY, 171, 22).stroke('#334155');
+                doc.rect(382, cY, 171, 22).stroke('#334155');
+                doc.font('ThaiBold').fontSize(10).fillColor('#dc2626');
+                doc.text(safeText(`${calibDoc.myData4 || '-'} ม.รสม.`), 40, cY + 5, { width: 171, align: 'center' });
+                doc.text(safeText(`${calibDoc.myData5 || '-'} ม.รสม.`), 211, cY + 5, { width: 171, align: 'center' });
+                doc.text(safeText(`${calibDoc.myData6 || '-'} ม.รสม.`), 382, cY + 5, { width: 171, align: 'center' });
+
+                cY += 28;
+                doc.font('ThaiBold').fontSize(10.5).fillColor('#0f172a');
+                doc.text(safeText(`หมายเหตุ : ${calibDoc.myData7 || '-'}`), 40, cY, { width: 515 });
+
+                // 2. สอบเทียบค่าน้ำฝน (ครึ่งล่างในหน้าเดียวกัน)
+                let rY = 340;
+                doc.font('ThaiBold').fontSize(13).fillColor('#0f172a');
+                doc.text(safeText(`2. สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดค่าน้ำฝน สถานี “${calibDoc.myData1 || stCode}”`), 40, rY);
+                doc.font('ThaiRegular').fontSize(10.5).fillColor('#1e293b');
+                doc.text(safeText(`วันที่บันทึกค่า ${getThaiDate(calibDate)}`), 40, rY + 20);
+                doc.text(safeText(`ครั้งที่ 1 เวลา ${getThaiTime(calibDate)} น.`), 40, rY + 37);
+                doc.text(safeText(`จำนวนเคาะจากกระบอกน้ำฝน ${calibDoc.myData11 || '-'} ครั้ง`), 40, rY + 54);
+
+                rY += 76;
+                doc.rect(40, rY, 256, 20).stroke('#334155');
+                doc.rect(296, rY, 256, 20).stroke('#334155');
+                doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
+                doc.text(safeText('รูปที่ 1 ค่า RTU'), 40, rY + 4, { width: 256, align: 'center' });
+                doc.text(safeText('รูปที่ 2 ค่า Website'), 296, rY + 4, { width: 256, align: 'center' });
+
+                rY += 20;
+                doc.rect(40, rY, 256, 195).stroke('#334155');
+                doc.rect(296, rY, 256, 195).stroke('#334155');
+                await renderImageBox(calibDoc.myFileUrl7, 40, rY, 256, 195);
+                await renderImageBox(calibDoc.myFileUrl8, 296, rY, 256, 195);
+
+                rY += 195;
+                doc.rect(40, rY, 256, 22).stroke('#334155');
+                doc.rect(296, rY, 256, 22).stroke('#334155');
+                doc.font('ThaiBold').fontSize(10).fillColor('#dc2626');
+                doc.text(safeText(`${calibDoc.myData12 || '-'} มม.`), 40, rY + 5, { width: 256, align: 'center' });
+                doc.text(safeText(`${calibDoc.myData13 || '-'} มม.`), 296, rY + 5, { width: 256, align: 'center' });
+
+                rY += 28;
+                doc.font('ThaiBold').fontSize(10.5).fillColor('#0f172a');
+                doc.text(safeText(`หมายเหตุ : ${calibDoc.myData14 || '-'}`), 40, rY, { width: 515 });
+
+                // หากมีการสอบเทียบระดับน้ำ ครั้งที่ 2 แนบต่ออีก 1 หน้าเพื่อไม่ให้ข้อมูลหาย
+                const hasRound2 = Boolean(calibDoc.myData8 || calibDoc.myData9 || calibDoc.myData10 || calibDoc.myFileUrl4 || calibDoc.myFileUrl5 || calibDoc.myFileUrl6);
+                if (hasRound2) {
+                    doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+                    doc.font('ThaiBold').fontSize(13).fillColor('#0f172a');
+                    doc.text(safeText(`1. สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดระดับน้ำ (ครั้งที่ 2) สถานี “${calibDoc.myData1 || stCode}”`), 40, 36);
+                    doc.font('ThaiRegular').fontSize(10.5).fillColor('#1e293b');
+                    doc.text(safeText(`วันที่บันทึกค่า ${getThaiDate(calibDate)}  |  ครั้งที่ 2 เวลา ${getThaiTime(calibDate, 10)} น.`), 40, 58);
+
+                    let r2Y = 82;
+                    doc.rect(40, r2Y, 171, 20).stroke('#334155');
+                    doc.rect(211, r2Y, 171, 20).stroke('#334155');
+                    doc.rect(382, r2Y, 171, 20).stroke('#334155');
+                    doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
+                    doc.text(safeText('รูปที่ 1 ค่าแผ่นวัดระดับน้ำ'), 40, r2Y + 4, { width: 171, align: 'center' });
+                    doc.text(safeText('รูปที่ 2 ค่า RTU'), 211, r2Y + 4, { width: 171, align: 'center' });
+                    doc.text(safeText('รูปที่ 3 Website'), 382, r2Y + 4, { width: 171, align: 'center' });
+
+                    r2Y += 20;
+                    doc.rect(40, r2Y, 171, 150).stroke('#334155');
+                    doc.rect(211, r2Y, 171, 150).stroke('#334155');
+                    doc.rect(382, r2Y, 171, 150).stroke('#334155');
+                    await renderImageBox(calibDoc.myFileUrl4, 40, r2Y, 171, 150);
+                    await renderImageBox(calibDoc.myFileUrl5, 211, r2Y, 171, 150);
+                    await renderImageBox(calibDoc.myFileUrl6, 382, r2Y, 171, 150);
+
+                    r2Y += 150;
+                    doc.rect(40, r2Y, 171, 24).stroke('#334155');
+                    doc.rect(211, r2Y, 171, 24).stroke('#334155');
+                    doc.rect(382, r2Y, 171, 24).stroke('#334155');
+                    doc.font('ThaiBold').fontSize(10).fillColor('#dc2626');
+                    doc.text(safeText(`${calibDoc.myData8 || '-'} ม.รสม.`), 40, r2Y + 6, { width: 171, align: 'center' });
+                    doc.text(safeText(`${calibDoc.myData9 || '-'} ม.รสม.`), 211, r2Y + 6, { width: 171, align: 'center' });
+                    doc.text(safeText(`${calibDoc.myData10 || '-'} ม.รสม.`), 382, r2Y + 6, { width: 171, align: 'center' });
                 }
             }
 
-            yPos += boxH + 22;
+            // ------------------------------------------------------------------------
+            // หน้า 6 (ต่อสถานี): ตารางประวัติครุภัณฑ์ประจำสถานี (แนวตั้ง A4 รายงวด + คอลัมน์สถานะ)
+            // ------------------------------------------------------------------------
+            doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
 
-            // ช่องลงนามคณะกรรมการตรวจรับพัสดุ
-            if (yPos + 80 <= 810) {
-                const sigW = 170;
-                const sigPositions = [35, 212, 390];
-                const sigRoles = ['ประธานกรรมการตรวจรับพัสดุ', 'กรรมการตรวจรับพัสดุ', 'กรรมการหรือตัวแทนกรรมการ'];
+            doc.font('ThaiBold').fontSize(10.5).fillColor('#0f172a');
+            doc.text(safeText('ตารางประวัติครุภัณฑ์และผลการตรวจสอบอุปกรณ์ประจำสถานี (ฐานข้อมูล MAM)'), 30, 18, { width: 535, align: 'center', lineBreak: false });
+            doc.font('ThaiRegular').fontSize(8.5).fillColor('#334155');
+            doc.text(safeText(`สถานี ${stCode} (${String(stName).substring(0, 38)})  |  ลุ่มน้ำ: ${stBasin}  |  ปีงบประมาณ: ${contractYear || item.contractYear || '-'}  |  งวดที่ ${itemPNum}`), 30, 34, { width: 535, align: 'center', lineBreak: false });
 
-                sigPositions.forEach((sx, sIdx) => {
-                    doc.font('ThaiRegular').fontSize(8.5).fillColor('#0f172a');
-                    doc.text(safeText('ลงชื่อ ......................................................'), sx, yPos + 15, { width: sigW, align: 'center' });
-                    doc.text(safeText('( ...................................................... )'), sx, yPos + 32, { width: sigW, align: 'center' });
-                    doc.font('ThaiBold').fontSize(8.5).text(safeText(sigRoles[sIdx]), sx, yPos + 48, { width: sigW, align: 'center' });
-                    doc.font('ThaiRegular').fontSize(8).text(safeText('วันที่ ......... / ......................... / .............'), sx, yPos + 63, { width: sigW, align: 'center' });
+            const hStartX = 30;
+            const hWidths = [26, 134, 72, 78, 85, 58, 82]; // รวม 535pt
+            const hX = [];
+            let hAccX = hStartX;
+            hWidths.forEach(w => { hX.push(hAccX); hAccX += w; });
+            const hTotalW = hAccX - hStartX;
+
+            const drawEquipHistoryHeader = (y) => {
+                doc.rect(hStartX, y, hTotalW, 28).fillAndStroke('#e2e8f0', '#334155');
+                doc.font('ThaiBold').fontSize(7.5).fillColor('#0f172a');
+
+                doc.text(safeText('ลำดับ'), hX[0], y + 9, { width: hWidths[0], align: 'center' });
+                doc.text(safeText('รายการอุปกรณ์'), hX[1], y + 9, { width: hWidths[1], align: 'center' });
+
+                const groupX = hX[2];
+                const groupW = hWidths[2] + hWidths[3] + hWidths[4] + hWidths[5] + hWidths[6];
+                doc.moveTo(hX[1], y).lineTo(hX[1], y + 28).stroke('#334155');
+                doc.moveTo(groupX, y).lineTo(groupX, y + 28).stroke('#334155');
+                doc.text(safeText(`ประวัติครุภัณฑ์ งวด ${itemPNum}`), groupX, y + 2.5, { width: groupW, align: 'center' });
+                doc.moveTo(groupX, y + 14).lineTo(groupX + groupW, y + 14).stroke('#334155');
+
+                const subLabels = ['ยี่ห้อ', 'รุ่น', 'Serial No.', 'สถานะ', 'หมายเหตุ/วันที่'];
+                subLabels.forEach((lbl, idx) => {
+                    const colIdx = 2 + idx;
+                    if (idx > 0) doc.moveTo(hX[colIdx], y + 14).lineTo(hX[colIdx], y + 28).stroke('#334155');
+                    doc.font('ThaiBold').fontSize(7).fillColor('#0f172a');
+                    doc.text(safeText(lbl), hX[colIdx], y + 17, { width: hWidths[colIdx], align: 'center' });
                 });
+                return y + 28;
+            };
+
+            let hY = drawEquipHistoryHeader(54);
+            const hRowH = 15.2;
+
+            STANDARD_12_EQUIPMENT_ROWS.forEach((rowDef) => {
+                if (hY + hRowH > 795) {
+                    doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+                    hY = drawEquipHistoryHeader(30);
+                }
+
+                if (rowDef.isHeader) {
+                    doc.rect(hStartX, hY, hTotalW, hRowH).fillAndStroke('#f1f5f9', '#64748b');
+                } else {
+                    doc.rect(hStartX, hY, hTotalW, hRowH).lineWidth(0.5).stroke('#94a3b8');
+                }
+
+                hX.forEach((x, idx) => {
+                    if (idx > 0) doc.moveTo(x, hY).lineTo(x, hY + hRowH).lineWidth(0.5).stroke('#cbd5e1');
+                });
+
+                doc.fillColor('#0f172a').font(rowDef.isHeader ? 'ThaiBold' : 'ThaiRegular').fontSize(7);
+                doc.text(safeText(rowDef.no || ''), hX[0], hY + 3, { width: hWidths[0], align: 'center', lineBreak: false });
+                doc.text(safeText(rowDef.name), hX[1] + 4, hY + 3, { width: hWidths[1] - 6, align: 'left', lineBreak: false });
+
+                if (!rowDef.isHeader) {
+                    const chkItemsSource = (equipDoc && Array.isArray(equipDoc.items)) ? equipDoc.items : (matrix.mamItems || []);
+                    const chkItem = chkItemsSource.length > 0 ? matchEquipmentToRow(chkItemsSource, rowDef) : null;
+                    const baseItem = matchEquipmentToRow(stMamBase, rowDef);
+                    const eq = chkItem || baseItem;
+
+                    if (eq) {
+                        const normStatus = normalizeEquipStatus(eq.inspected_status || eq.mam_status);
+                        const brand = String(eq.brand || '-').substring(0, 14);
+                        const model = String(eq.model || '-').substring(0, 15);
+                        const sn = String(eq.serial_number || '-').substring(0, 16);
+
+                        let remarkText = '-';
+                        if (normStatus === 'แก้ไขข้อมูล') {
+                            const corrParts = [];
+                            if (eq.corrected_brand) corrParts.push(eq.corrected_brand);
+                            if (eq.corrected_model) corrParts.push(eq.corrected_model);
+                            if (eq.corrected_sn) corrParts.push(`S/N:${eq.corrected_sn}`);
+                            remarkText = corrParts.length > 0 ? corrParts.join(' ') : (eq.inspected_remark || 'กรอกข้อมูลผิด');
+                        } else if (chkItem) {
+                            const dStr = getShortThaiDate((equipDoc && equipDoc.timestamp) || item.timestamp);
+                            remarkText = eq.inspected_remark ? `${eq.inspected_remark} (${dStr})` : dStr;
+                        } else if (eq.install_date && eq.install_date !== '-') {
+                            remarkText = eq.install_date;
+                        }
+
+                        doc.font('ThaiRegular').fontSize(6.6).fillColor('#1e293b');
+                        doc.text(safeText(brand), hX[2] + 2, hY + 3, { width: hWidths[2] - 4, align: 'center', lineBreak: false });
+                        doc.text(safeText(model), hX[3] + 2, hY + 3, { width: hWidths[3] - 4, align: 'center', lineBreak: false });
+                        doc.text(safeText(sn), hX[4] + 2, hY + 3, { width: hWidths[4] - 4, align: 'center', lineBreak: false });
+
+                        const stColor = normStatus === 'ปกติ' ? '#15803d'
+                            : (normStatus === 'แก้ไขข้อมูล' ? '#d97706' : '#dc2626');
+                        doc.font('ThaiBold').fontSize(6.8).fillColor(stColor);
+                        doc.text(safeText(normStatus), hX[5] + 1, hY + 3, { width: hWidths[5] - 2, align: 'center', lineBreak: false });
+
+                        doc.font('ThaiRegular').fontSize(6.3).fillColor('#334155');
+                        doc.text(safeText(String(remarkText).substring(0, 18)), hX[6] + 2, hY + 3, { width: hWidths[6] - 4, align: 'center', lineBreak: false });
+                    }
+                }
+                hY += hRowH;
+            });
+
+            // ------------------------------------------------------------------------
+            // หน้า 7 (ต่อสถานี): อุปกรณ์ที่หายไป + รูปภาพประกอบ 3 รูปต่อรายการ (ตรงตามตัวอย่างหน้า 7)
+            // ------------------------------------------------------------------------
+            const missingList = matrix.missingItems || [];
+            if (missingList.length > 0) {
+                doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+                let misY = 28;
+
+                doc.font('ThaiBold').fontSize(15).fillColor('#dc2626');
+                doc.text(safeText(`อุปกรณ์ที่หายไป — สถานี ${stCode} (${stName})`), 30, misY);
+                misY += 28;
+
+                for (let mIdx = 0; mIdx < missingList.length; mIdx++) {
+                    const mItem = missingList[mIdx];
+                    if (misY + 185 > 800) {
+                        doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+                        misY = 30;
+                    }
+
+                    // แถวหัวตาราง + ข้อมูลอุปกรณ์ที่หายไป
+                    misY = drawEquipHistoryHeader(misY);
+
+                    doc.rect(hStartX, misY, hTotalW, 18).lineWidth(0.6).stroke('#94a3b8');
+                    hX.forEach((x, idx) => {
+                        if (idx > 0) doc.moveTo(x, misY).lineTo(x, misY + 18).stroke('#cbd5e1');
+                    });
+
+                    doc.font('ThaiBold').fontSize(7.2).fillColor('#0f172a');
+                    doc.text(safeText(`${mIdx + 1}`), hX[0], misY + 4, { width: hWidths[0], align: 'center', lineBreak: false });
+                    doc.text(safeText(String(mItem.category || '-').substring(0, 26)), hX[1] + 4, misY + 4, { width: hWidths[1] - 6, align: 'left', lineBreak: false });
+
+                    doc.font('ThaiRegular').fontSize(6.8).fillColor('#1e293b');
+                    doc.text(safeText(String(mItem.brand || '-').substring(0, 14)), hX[2] + 2, misY + 4, { width: hWidths[2] - 4, align: 'center', lineBreak: false });
+                    doc.text(safeText(String(mItem.model || '-').substring(0, 15)), hX[3] + 2, misY + 4, { width: hWidths[3] - 4, align: 'center', lineBreak: false });
+                    doc.text(safeText(String(mItem.serial_number || '-').substring(0, 16)), hX[4] + 2, misY + 4, { width: hWidths[4] - 4, align: 'center', lineBreak: false });
+
+                    doc.font('ThaiBold').fontSize(7).fillColor('#dc2626');
+                    doc.text(safeText('หายไป'), hX[5] + 1, misY + 4, { width: hWidths[5] - 2, align: 'center', lineBreak: false });
+
+                    const mRemark = mItem.inspected_remark || (equipDoc ? getShortThaiDate(equipDoc.timestamp) : '-');
+                    doc.font('ThaiRegular').fontSize(6.5).fillColor('#334155');
+                    doc.text(safeText(String(mRemark).substring(0, 18)), hX[6] + 2, misY + 4, { width: hWidths[6] - 4, align: 'center', lineBreak: false });
+
+                    misY += 26;
+
+                    // กล่องรูปภาพประกอบ 3 รูปต่อรายการ (ตามตัวอย่างหน้า 7)
+                    const mPhotos = Array.isArray(mItem.missing_photos) ? mItem.missing_photos.slice(0, 3) : [];
+                    const mpW = 170;
+                    const mpH = 112;
+                    for (let p = 0; p < 3; p++) {
+                        const px = 30 + p * (mpW + 12.5);
+                        doc.rect(px, misY, mpW, mpH).fillAndStroke('#f8fafc', '#94a3b8');
+                        const ph = mPhotos[p];
+                        const phUrl = ph ? (ph.thumbnailUrl || ph.webViewLink || ph.url || '') : '';
+                        await renderImageBox(phUrl, px, misY, mpW, mpH, `รูปประกอบที่ ${p + 1}`);
+                    }
+                    misY += mpH + 22;
+                }
             }
+        }
+
+        // ============================================================================
+        // เติมสารบัญ (หน้า 2) และเลขหน้า (ทุกหน้าตั้งแต่หน้า 3 เป็นต้นไป)
+        // ============================================================================
+        const pageRange = doc.bufferedPageRange();
+        const totalPages = pageRange.count;
+
+        // 1. วาดสารบัญลงหน้า 2 (index = 1)
+        doc.switchToPage(tocPageIndex);
+        doc.font('ThaiBold').fontSize(22).fillColor('#0f172a');
+        doc.text(safeText('สารบัญ'), 30, 42, { width: 535, align: 'center' });
+        doc.moveTo(80, 76).lineTo(515, 76).lineWidth(1).stroke('#cbd5e1');
+
+        doc.font('ThaiBold').fontSize(10).fillColor('#475569');
+        doc.text(safeText('เรื่อง'), 45, 88);
+        doc.text(safeText('หน้า'), 510, 88, { width: 40, align: 'right' });
+
+        let tocY = 110;
+        const maxTocY = 785;
+        for (const entry of tocEntries) {
+            if (tocY > maxTocY) {
+                doc.font('ThaiRegular').fontSize(9).fillColor('#64748b');
+                doc.text(safeText('... (แสดงรายการสถานีเพิ่มเติมในหน้าถัดไปของเอกสาร) ...'), 45, tocY);
+                break;
+            }
+            const displayPageNo = entry.pageIndex !== null ? (entry.pageIndex - 1) : '';
+            if (entry.level === 1) {
+                doc.font('ThaiBold').fontSize(10.5).fillColor('#0f172a');
+                doc.text(safeText(entry.title), 45, tocY, { width: 455, lineBreak: false });
+                if (displayPageNo !== '') {
+                    doc.text(safeText(`${displayPageNo}`), 510, tocY, { width: 40, align: 'right', lineBreak: false });
+                }
+                tocY += 22;
+            } else {
+                doc.font('ThaiRegular').fontSize(9.5).fillColor('#334155');
+                doc.text(safeText(String(entry.title).substring(0, 68)), 62, tocY, { width: 438, lineBreak: false });
+                if (displayPageNo !== '') {
+                    doc.font('ThaiBold').fontSize(9.5).fillColor('#0369a1');
+                    doc.text(safeText(`${displayPageNo}`), 510, tocY, { width: 40, align: 'right', lineBreak: false });
+                }
+                tocY += 17;
+            }
+        }
+
+        // 2. เติมเลขหน้าทุกหน้าตั้งแต่หน้า 3 เป็นต้นไป (แสดง "หน้า 1", "หน้า 2", ... ที่มุมขวาล่างโดยไม่ให้ PDFKit ขึ้นหน้าใหม่)
+        for (let i = 2; i < totalPages; i++) {
+            doc.switchToPage(i);
+            const prevBottomMargin = doc.page.margins.bottom;
+            doc.page.margins.bottom = 0;
+            const displayNum = i - 1;
+            doc.font('ThaiRegular').fontSize(9).fillColor('#475569');
+            doc.text(safeText(`หน้า ${displayNum}`), 480, 814, { width: 85, align: 'right', lineBreak: false });
+            doc.page.margins.bottom = prevBottomMargin;
         }
 
         doc.end();

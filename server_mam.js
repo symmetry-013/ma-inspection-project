@@ -29,21 +29,21 @@ async function triggerWebhook() {
     lat: 12.534210,
     lon: 99.645320,
 
-    // สถานะตรวจสอบทั่วไปและผลสอบเทียบ (P = ผ่าน/ปกติ, O = ไม่ผ่าน/ชำรุด)
-    clean: "P",
-    pai: "P",
-    power: "P",
-    power1: "P",
-    online: "P",
+    // สถานะตรวจสอบทั่วไปและผลสอบเทียบ (True = ผ่าน/ปกติ, False = ไม่ผ่าน/ชำรุด)
+    clean: "True",
+    pai: "True",
+    power: "True",
+    power1: "True",
+    online: "True",
 
     // สถานะอุปกรณ์ RTU และภาคสนาม
-    sta_cpu: "P",
-    sta_ai: "P",
-    plc: "P",
-    sta_m1: "O", // ตัวอย่าง: Modem 1 ชำรุด
-    sta_m2: "O", // ตัวอย่าง: Modem 2 ชำรุด
-    sta_p1: "P",
-    sta_p2: "P",
+    sta_cpu: "True",
+    sta_ai: "True",
+    plc: "True",
+    sta_m1: "False", // ตัวอย่าง: Modem 1 ชำรุด
+    sta_m2: "False", // ตัวอย่าง: Modem 2 ชำรุด
+    sta_p1: "True",
+    sta_p2: "True",
     
     // หมายเหตุ
     note: "[MAM Webhook] สถานะอนุมัติข้อมูลจากผู้รับจ้างเรียบร้อยแล้ว",

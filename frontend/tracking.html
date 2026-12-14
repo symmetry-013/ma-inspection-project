@@ -200,6 +200,11 @@
             return String(str || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
         };
 
+        function normalizeStationCode(code) {
+            if (!code) return '';
+            return String(code).trim().split('(')[0].trim().replace(/\s+/g, '').toUpperCase();
+        }
+
         function getFiscalYear(item) {
             if (item.contractYear && String(item.contractYear).trim() !== '') {
                 return String(item.contractYear).trim();
@@ -273,16 +278,16 @@
                 if (year !== 'all' && getFiscalYear(item) !== year) return false;
                 if (period !== 'all') {
                     const pNum = period.replace(/\D/g, '');
-                    const itemP = String(item.saya || item.period || '').replace(/\s+/g, '');
-                    if (!itemP.includes(pNum) && itemP !== period) return false;
+                    const itemPNum = String(item.saya || item.period || '').replace(/\D/g, '');
+                    if (itemPNum !== pNum) return false;
                 }
                 return true;
             });
 
-            // สร้าง Set ของรหัสสถานีที่ตรวจแล้ว (แปลงเป็นตัวพิมพ์ใหญ่เพื่อความแม่นยำ)
+            // สร้าง Set ของรหัสสถานีที่ตรวจแล้ว (Normalize ตัดวงเล็บและช่องว่างเพื่อความแม่นยำ)
             const checkedStationCodes = new Set();
             filteredInspections.forEach(item => {
-                const code = String(item.id_name || '').trim().toUpperCase();
+                const code = normalizeStationCode(item.id_name);
                 if (code) checkedStationCodes.add(code);
             });
 
@@ -310,7 +315,7 @@
                 const stationDetails = [];
 
                 stCodes.forEach(code => {
-                    const normCode = code.trim().toUpperCase();
+                    const normCode = normalizeStationCode(code);
                     const isChecked = checkedStationCodes.has(normCode);
                     if (isChecked) checkedInBasin++;
                     stationDetails.push({

@@ -99,86 +99,81 @@ const processCsvStream = async (fileName, Model, keyOf, scope = {}, useEtag = tr
 
     console.log(`[SYNC] เริ่มอ่านและประมวลผลไฟล์ ${fileName} แบบ Stream...`);
 
-    return new Promise((resolve, reject) => {
-        const parser = parse({
-            bom: true,
-            columns: true,
-            skip_empty_lines: true,
-            relax_quotes: true
-        });
+    const parser = parse({
+        bom: true,
+        columns: true,
+        skip_empty_lines: true,
+        relax_quotes: true
+    });
 
-        response.data.pipe(parser)
-            .on('data', async (rawRow) => {
-                const row = sanitizeRow(rawRow);
-                if (!generatedAt && row.generated_at) {
-                    generatedAt = row.generated_at;
-                }
-                
-                bulkOps.push({
-                    replaceOne: {
-                        filter: keyOf(row),
-                        replacement: row,
-                        upsert: true
-                    }
-                });
-                
-                rowCount++;
+    // ส่งต่อ error จาก HTTP response stream ไปยัง parser เพื่อป้องกัน server crash
+    response.data.on('error', (err) => {
+        parser.destroy(err);
+    });
 
-                // หากครบ 1000 แถว ให้พักการอ่าน (pause) เขียนลงฐานข้อมูล แล้วค่อยอ่านต่อ (resume)
-                if (bulkOps.length >= batchSize) {
-                    parser.pause();
-                    const opsToExecute = [...bulkOps];
-                    bulkOps = [];
-                    
-                    Model.bulkWrite(opsToExecute).then(() => {
-                        parser.resume();
-                    }).catch(err => {
-                        parser.destroy(err);
-                    });
-                }
-            })
-            .on('error', (err) => {
-                console.error(`❌ ข้อผิดพลาดขณะอ่าน CSV ${fileName}:`, err.message);
-                reject(err);
-            })
-            .on('end', async () => {
-                try {
-                    // เขียนข้อมูลส่วนที่เหลือ (เศษที่ยังไม่ครบ 1000)
-                    if (bulkOps.length > 0) {
-                        await Model.bulkWrite(bulkOps);
-                    }
+    const csvStream = response.data.pipe(parser);
 
-                    if (rowCount === 0) {
-                        return reject(new Error(`ไฟล์ ${fileName} ไม่มีข้อมูล (ว่างเปล่า)`));
-                    }
+    try {
+        for await (const rawRow of csvStream) {
+            const row = sanitizeRow(rawRow);
+            if (!generatedAt && row.generated_at) {
+                generatedAt = row.generated_at;
+            }
 
-                    if (!generatedAt) {
-                        return reject(new Error(`ไม่พบคอลัมน์ generated_at ในไฟล์ ${fileName}`));
-                    }
-
-                    // ลบข้อมูลแถวเก่าที่ไม่มีในไฟล์รอบนี้
-                    console.log(`[SYNC] ประมวลผล ${fileName} ครบ ${rowCount} แถว กำลังล้างข้อมูลเก่า...`);
-                    await Model.deleteMany({ ...scope, generated_at: { $ne: generatedAt } });
-
-                    // บันทึกสถานะ ETag
-                    await MamSyncMeta.findOneAndUpdate(
-                        { file_name: fileName },
-                        {
-                            etag: newEtag,
-                            last_generated_at: generatedAt,
-                            last_synced_at: new Date(),
-                            row_count: rowCount
-                        },
-                        { upsert: true }
-                    );
-
-                    console.log(`✅ นำเข้า ${fileName} สำเร็จ (${rowCount} รายการ)`);
-                    resolve({ status: 'imported_200', count: rowCount });
-                } catch (err) {
-                    reject(err);
+            bulkOps.push({
+                replaceOne: {
+                    filter: keyOf(row),
+                    replacement: row,
+                    upsert: true
                 }
             });
-    });
+
+            rowCount++;
+
+            // ทยอยเขียนลงฐานข้อมูลทีละ 1000 แถวแบบตามลำดับ (ไม่เกิด race condition)
+            if (bulkOps.length >= batchSize) {
+                const opsToExecute = bulkOps;
+                bulkOps = [];
+                await Model.bulkWrite(opsToExecute);
+            }
+        }
+
+        // เขียนข้อมูลส่วนที่เหลือ (เศษที่ยังไม่ครบ 1000)
+        if (bulkOps.length > 0) {
+            await Model.bulkWrite(bulkOps);
+            bulkOps = [];
+        }
+
+        if (rowCount === 0) {
+            throw new Error(`ไฟล์ ${fileName} ไม่มีข้อมูล (ว่างเปล่า)`);
+        }
+
+        if (!generatedAt) {
+            throw new Error(`ไม่พบคอลัมน์ generated_at ในไฟล์ ${fileName}`);
+        }
+
+        // ลบข้อมูลแถวเก่าที่ไม่มีในไฟล์รอบนี้
+        console.log(`[SYNC] ประมวลผล ${fileName} ครบ ${rowCount} แถว กำลังล้างข้อมูลเก่า...`);
+        await Model.deleteMany({ ...scope, generated_at: { $ne: generatedAt } });
+
+        // บันทึกสถานะ ETag
+        await MamSyncMeta.findOneAndUpdate(
+            { file_name: fileName },
+            {
+                etag: newEtag,
+                last_generated_at: generatedAt,
+                last_synced_at: new Date(),
+                row_count: rowCount
+            },
+            { upsert: true }
+        );
+
+        console.log(`✅ นำเข้า ${fileName} สำเร็จ (${rowCount} รายการ)`);
+        return { status: 'imported_200', count: rowCount };
+    } catch (err) {
+        console.error(`❌ ข้อผิดพลาดขณะอ่าน CSV ${fileName}:`, err.message);
+        throw err;
+    }
 };
 
 const importFromMam = async (year = 2569, options = { force: false }) => {

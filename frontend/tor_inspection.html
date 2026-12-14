@@ -234,7 +234,7 @@
                     <i class="ph-fill ph-camera text-teal-500 text-lg"></i> ภาพถ่ายสภาพสถานีและอุปกรณ์ (เลือกได้หลายรูป สูงสุด 10 รูป)
                 </label>
 
-                <label for="stationPhotosInput" class="cursor-pointer block border-3 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/40 hover:bg-teal-50 rounded-2xl p-6 text-center transition-all">
+                <label for="stationPhotosInput" class="cursor-pointer block border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/40 hover:bg-teal-50 rounded-2xl p-6 text-center transition-all">
                     <div class="w-12 h-12 rounded-2xl bg-teal-100 text-teal-600 flex items-center justify-center mx-auto mb-2 text-2xl">
                         <i class="ph-bold ph-upload-simple"></i>
                     </div>
@@ -262,13 +262,31 @@
             </div>
         </div>
 
+        <!-- กล่องที่ 3.5: สรุปผลการตรวจสอบมาตรฐานสถานี (สัมพันธ์กับตารางรายงาน PDF) -->
+        <div class="puffy-container p-5 md:p-8 border-t-8 border-t-emerald-400">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b-2 border-slate-100 pb-3 mb-5">
+                <h2 class="text-sm md:text-lg font-extrabold text-slate-700 flex items-center gap-2">
+                    <i class="ph-fill ph-check-square-offset text-emerald-500 text-xl"></i> 3. ผลการตรวจสอบมาตรฐานสถานี (เชื่อมโยงตารางสรุป PDF)
+                </h2>
+                <span class="text-[11px] font-bold bg-emerald-50 text-emerald-700 px-3 py-1 rounded-xl border border-emerald-200">
+                    True = ผ่าน/ปกติ &nbsp;|&nbsp; False = ไม่ผ่าน/ขัดข้อง
+                </span>
+            </div>
+
+            <div id="standardChecksGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5"></div>
+        </div>
+
         <!-- กล่องที่ 4: รายการตรวจรับงานตาม TOR -->
         <div class="puffy-container p-5 md:p-8 border-t-8 border-t-violet-400">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-100 pb-3 mb-5">
                 <h2 class="text-sm md:text-lg font-extrabold text-slate-700 flex items-center gap-2">
-                    <i class="ph-fill ph-clipboard-text text-violet-500 text-xl"></i> 3. รายการตรวจรับงานตาม TOR
+                    <i class="ph-fill ph-clipboard-text text-violet-500 text-xl"></i> 4. รายการตรวจรับงานตาม TOR และงานเพิ่มเติม
                 </h2>
                 <div id="quickPassButtons" class="hidden flex-wrap items-center gap-2">
+                    <button type="button" onclick="addStandardExtraTasks()"
+                            class="text-xs font-extrabold bg-violet-50 hover:bg-violet-500 text-violet-700 hover:text-white px-3 py-1.5 rounded-xl border border-violet-200 transition-all">
+                        <i class="ph-bold ph-plus-circle"></i> เพิ่มงานเพิ่มเติมมาตรฐาน (9 ข้อ)
+                    </button>
                     <button type="button" onclick="setAllEvaluations('ผ่าน')"
                             class="text-xs font-extrabold bg-emerald-50 hover:bg-emerald-500 text-emerald-700 hover:text-white px-3 py-1.5 rounded-xl border border-emerald-200 transition-all">
                         <i class="ph-bold ph-check-circle"></i> ตั้งเป็น "ผ่าน" ทั้งหมด
@@ -334,6 +352,87 @@
         let currentMamRecordId = '';
         let selectedPhotoFiles = [];
         let savedExistingPhotos = [];
+        let standardChecks = {
+            clean: 'True',
+            calib_wl: 'True',
+            calib_r: 'True',
+            power: 'True'
+        };
+
+        const STANDARD_EXTRA_TASKS = [
+            { task_key: 'extra_1', task_name: 'งานปรับปรุงเสาวัดระดับน้ำและแผ่นวัดระดับน้ำพร้อมงานโยงค่าระดับน้ำชั้น 3' },
+            { task_key: 'extra_2', task_name: 'งานจัดทำป้ายแสดงเลขระดับน้ำแบบตัวเลขขนาดใหญ่' },
+            { task_key: 'extra_3', task_name: 'งานซ่อมแซมป้ายสถานีสนาม' },
+            { task_key: 'extra_4', task_name: 'งานปรับปรุงป้ายสถานีสนาม' },
+            { task_key: 'extra_5', task_name: 'งานซ่อมแซมรั้วสถานีสนาม' },
+            { task_key: 'extra_6', task_name: 'งานปรับปรุงเปลี่ยนวงกบและประตูไม้สถานีสนาม' },
+            { task_key: 'extra_7', task_name: 'งานปรับปรุงเปลี่ยนวงกบและประตูเหล็กสถานีสนาม' },
+            { task_key: 'extra_8', task_name: 'งานสำรวจรูปตัดลำน้ำ' },
+            { task_key: 'extra_9', task_name: 'จัดทำ Rating Curve' }
+        ];
+
+        function renderStandardChecks() {
+            const grid = document.getElementById('standardChecksGrid');
+            if (!grid) return;
+            const defs = [
+                { key: 'clean', label: 'ความสะอาด / กำจัดวัชพืชและแมลง', okLabel: 'ผ่าน (True)', failLabel: 'ไม่ผ่าน (False)', icon: 'ph-broom' },
+                { key: 'calib_wl', label: 'สอบเทียบระดับน้ำ (WL)', okLabel: 'ผ่าน (True)', failLabel: 'ไม่ผ่าน (False)', icon: 'ph-waves' },
+                { key: 'calib_r', label: 'สอบเทียบน้ำฝน (R)', okLabel: 'ผ่าน (True)', failLabel: 'ไม่ผ่าน (False)', icon: 'ph-cloud-rain' },
+                { key: 'power', label: 'ระบบไฟฟ้าสถานี', okLabel: 'ปกติ (True)', failLabel: 'ขัดข้อง (False)', icon: 'ph-lightning' }
+            ];
+            grid.innerHTML = defs.map(d => {
+                const isOk = standardChecks[d.key] !== 'False' && standardChecks[d.key] !== false;
+                return `
+                <div class="p-3.5 rounded-2xl border-2 ${isOk ? 'border-emerald-100 bg-emerald-50/30' : 'border-rose-200 bg-rose-50/40'} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <span class="text-xs md:text-sm font-extrabold text-slate-700 flex items-center gap-2">
+                        <i class="ph-fill ${d.icon} text-lg ${isOk ? 'text-emerald-500' : 'text-rose-500'}"></i> ${d.label}
+                    </span>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="setStandardCheck('${d.key}', 'True')"
+                                class="px-3 py-1.5 rounded-xl text-xs font-extrabold border-2 transition-all ${isOk ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm' : 'bg-white text-slate-500 border-slate-200 hover:bg-emerald-50'}">
+                            ${d.okLabel}
+                        </button>
+                        <button type="button" onclick="setStandardCheck('${d.key}', 'False')"
+                                class="px-3 py-1.5 rounded-xl text-xs font-extrabold border-2 transition-all ${!isOk ? 'bg-rose-500 text-white border-rose-600 shadow-sm' : 'bg-white text-slate-500 border-slate-200 hover:bg-rose-50'}">
+                            ${d.failLabel}
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function setStandardCheck(key, val) {
+            standardChecks[key] = val;
+            renderStandardChecks();
+        }
+
+        function addStandardExtraTasks() {
+            const existingKeys = new Set(currentEvaluations.map(e => e.task_key));
+            let added = 0;
+            STANDARD_EXTRA_TASKS.forEach(t => {
+                if (!existingKeys.has(t.task_key)) {
+                    currentEvaluations.push({
+                        _index: currentEvaluations.length,
+                        task_key: t.task_key,
+                        task_name: t.task_name,
+                        task_type: 'extra',
+                        field_status: '',
+                        quantity: '',
+                        unit: '',
+                        contract_required_quantity: '',
+                        description: '',
+                        result: 'ผ่าน',
+                        comment: ''
+                    });
+                    added++;
+                }
+            });
+            if (added === 0) {
+                alert('มีรายการงานเพิ่มเติมมาตรฐานครบทั้ง 9 ข้อแล้วครับ');
+                return;
+            }
+            renderTorTaskCards();
+        }
 
         const safeEscape = (str) => {
             if (typeof escapeHtml === 'function') return escapeHtml(str);
@@ -363,11 +462,15 @@
         window.onload = () => {
             const yearSelect = document.getElementById('contractYear');
             const startYear = 2568;
+            const now = new Date();
+            const currentFiscalYear = now.getFullYear() + 543 + (now.getMonth() >= 9 ? 1 : 0);
             for (let i = 0; i <= 10; i++) {
                 const y = startYear + i;
                 yearSelect.innerHTML += `<option value="${y}">${y}</option>`;
             }
-            yearSelect.value = '2569';
+            yearSelect.value = (currentFiscalYear >= startYear && currentFiscalYear <= startYear + 10)
+                ? String(currentFiscalYear)
+                : String(startYear);
 
             const basinSelect = document.getElementById('basinSelect');
             let basinsList = [];
@@ -386,7 +489,8 @@
                 onBasinChange();
             }
 
-            // ดึงพิกัด GPS อัตโนมัติทันทีที่เปิดหน้า
+            // แสดงตัวเลือกตรวจสอบมาตรฐานและดึงพิกัด GPS อัตโนมัติทันทีที่เปิดหน้า
+            renderStandardChecks();
             getGPSLocation();
         };
 
@@ -423,8 +527,12 @@
             const files = Array.from(event.target.files || []);
             if (files.length === 0) return;
 
-            const combined = [...selectedPhotoFiles, ...files].slice(0, 10);
-            selectedPhotoFiles = combined;
+            const combined = [...selectedPhotoFiles, ...files];
+            if (combined.length > 10) {
+                alert('อัปโหลดได้สูงสุด 10 รูปต่อครั้ง ระบบจะเลือก 10 รูปแรกให้โดยอัตโนมัติ');
+            }
+            selectedPhotoFiles = combined.slice(0, 10);
+            event.target.value = '';
             renderNewPhotoPreviews();
         }
 
@@ -444,10 +552,12 @@
             grid.innerHTML = '';
 
             selectedPhotoFiles.forEach((file, idx) => {
+                const div = document.createElement('div');
+                div.className = 'relative rounded-xl overflow-hidden border-2 border-teal-200 bg-slate-50 h-24';
+                grid.appendChild(div);
+
                 const reader = new FileReader();
                 reader.onload = (e) => {
-                    const div = document.createElement('div');
-                    div.className = 'relative rounded-xl overflow-hidden border-2 border-teal-200 bg-slate-50 h-24';
                     div.innerHTML = `
                         <img src="${e.target.result}" class="w-full h-full object-cover">
                         <button type="button" onclick="removeNewPhoto(${idx})"
@@ -455,7 +565,6 @@
                             <i class="ph-bold ph-x"></i>
                         </button>
                     `;
-                    grid.appendChild(div);
                 };
                 reader.readAsDataURL(file);
             });
@@ -533,8 +642,10 @@
                     headers: { 'Accept': 'application/json' }
                 });
                 const contentType = res.headers.get("content-type") || "";
+                if (document.getElementById('basinSelect').value !== basin) return;
                 if (res.ok && contentType.includes("application/json")) {
                     const data = await res.json();
+                    if (document.getElementById('basinSelect').value !== basin) return;
                     if (data.success && data.stations) {
                         Object.keys(data.stations).forEach(code => {
                             if (!currentStationMap[code]) {
@@ -659,6 +770,17 @@
                             savedMap[ev.task_key] = ev;
                         });
                     }
+                    if (savedCheck.standard_checks && typeof savedCheck.standard_checks === 'object') {
+                        standardChecks = {
+                            clean: savedCheck.standard_checks.clean === 'False' || savedCheck.standard_checks.clean === false ? 'False' : 'True',
+                            calib_wl: savedCheck.standard_checks.calib_wl === 'False' || savedCheck.standard_checks.calib_wl === false ? 'False' : 'True',
+                            calib_r: savedCheck.standard_checks.calib_r === 'False' || savedCheck.standard_checks.calib_r === false ? 'False' : 'True',
+                            power: savedCheck.standard_checks.power === 'False' || savedCheck.standard_checks.power === false ? 'False' : 'True'
+                        };
+                    } else {
+                        standardChecks = { clean: 'True', calib_wl: 'True', calib_r: 'True', power: 'True' };
+                    }
+                    renderStandardChecks();
                     document.getElementById('committeeNote').value = savedCheck.committee_note || '';
                     document.getElementById('inspectorNote').value = savedCheck.inspector_note || '';
                     if (savedCheck.lat) document.getElementById('latInput').value = savedCheck.lat;
@@ -667,6 +789,8 @@
                     renderExistingPhotos();
                     savedBanner.classList.remove('hidden');
                 } else {
+                    standardChecks = { clean: 'True', calib_wl: 'True', calib_r: 'True', power: 'True' };
+                    renderStandardChecks();
                     document.getElementById('committeeNote').value = '';
                     document.getElementById('inspectorNote').value = '';
                     savedExistingPhotos = [];
@@ -689,6 +813,16 @@
                         comment: prev ? (prev.comment || '') : ''
                     };
                 });
+
+                // กู้คืนรายการงานเพิ่มเติมที่เคยบันทึกไว้แต่ไม่อยู่ใน MAM CSV
+                if (savedCheck && Array.isArray(savedCheck.evaluations)) {
+                    const loadedKeys = new Set(currentEvaluations.map(e => e.task_key));
+                    savedCheck.evaluations.forEach(ev => {
+                        if (ev.task_type === 'extra' && !loadedKeys.has(ev.task_key)) {
+                            currentEvaluations.push({ ...ev, _index: currentEvaluations.length });
+                        }
+                    });
+                }
 
                 renderTorTaskCards();
                 quickBtns.classList.remove('hidden');
@@ -816,6 +950,7 @@
                 formData.append('station_name', stationName);
                 formData.append('mam_record_id', currentMamRecordId);
                 formData.append('evaluations', JSON.stringify(currentEvaluations));
+                formData.append('standard_checks', JSON.stringify(standardChecks));
                 formData.append('committee_note', committeeNote);
                 formData.append('inspector_note', inspectorNote);
                 formData.append('lat', lat);

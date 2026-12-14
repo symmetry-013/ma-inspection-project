@@ -236,8 +236,10 @@
         // เงื่อนไขเดิม 100% ในการตรวจสอบค่าชำรุด และประเมินว่าสถานี "ใช้ได้" หรือ "ใช้ไม่ได้"
         // =========================================================================
         const isBrokenValue = (val) => {
-            const v = (val || '').toString().trim().toLowerCase();
-            return v === 'o' || v === 'ชำรุด' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้';
+            if (val === false) return true;
+            if (val === true || val === null || val === undefined) return false;
+            const v = String(val).trim().toLowerCase();
+            return v === 'false' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
         };
 
         function analyzeStationDefects(item) {
@@ -329,12 +331,28 @@
             return String(y);
         }
 
+        function normalizeStationCode(code) {
+            if (!code) return '';
+            return String(code).trim().split('(')[0].trim().replace(/\s+/g, '').toUpperCase();
+        }
+
         function lookupStationName(code, basin) {
             if (!code || typeof stationsData === 'undefined') return '';
             const c = String(code).trim();
-            if (basin && stationsData[basin] && stationsData[basin][c]) return stationsData[basin][c];
+            const normC = normalizeStationCode(c);
+            if (basin && stationsData[basin]) {
+                if (stationsData[basin][c]) return stationsData[basin][c];
+                for (const k of Object.keys(stationsData[basin])) {
+                    if (normalizeStationCode(k) === normC) return stationsData[basin][k];
+                }
+            }
             for (const bKey of Object.keys(stationsData)) {
-                if (stationsData[bKey] && stationsData[bKey][c]) return stationsData[bKey][c];
+                if (stationsData[bKey]) {
+                    if (stationsData[bKey][c]) return stationsData[bKey][c];
+                    for (const k of Object.keys(stationsData[bKey])) {
+                        if (normalizeStationCode(k) === normC) return stationsData[bKey][k];
+                    }
+                }
             }
             return '';
         }
@@ -444,14 +462,12 @@
                 if (year !== 'all' && getFiscalYear(item) !== year) return false;
                 if (period !== 'all') {
                     const pNum = period.replace(/\D/g, '');
-                    const itemP = String(item.saya || item.period || '').replace(/\s+/g, '');
-                    if (!itemP.includes(pNum) && itemP !== period) return false;
+                    const itemPNum = String(item.saya || item.period || '').replace(/\D/g, '');
+                    if (itemPNum !== pNum) return false;
                 }
                 if (basin !== 'all' && item.code !== basin && item.basin !== basin) return false;
                 if (station !== 'all') {
-                    const code = String(item.id_name || '').trim().toUpperCase();
-                    const target = String(station).trim().toUpperCase();
-                    if (code !== target && !code.startsWith(target)) return false;
+                    if (normalizeStationCode(item.id_name) !== normalizeStationCode(station)) return false;
                 }
                 return true;
             });

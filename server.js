@@ -11,7 +11,7 @@ const { google } = require('googleapis');
 const axios = require('axios');
 
 const { generateInspectionPDF } = require('./pdfGenerator');
-const { equipmentMap: svEquipmentMap, hardcodedBasins: svHardcodedBasins } = require('./name_sv');
+const { equipmentMap: svEquipmentMap, hardcodedBasins: svHardcodedBasins, stationsData: svStationsData } = require('./name_sv');
 const {
     Equipment: MamEquipment,
     TorTask: MamTorTask,
@@ -47,6 +47,23 @@ function getThaiFiscalYear(dateInput, explicitYear) {
     let thaiYear = d.getFullYear() + 543;
     if (d.getMonth() >= 9) thaiYear += 1;
     return String(thaiYear);
+}
+
+function escapeRegex(str) {
+    return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildStationCodeRegex(stationInput) {
+    const norm = normalizeStationCode(stationInput);
+    if (!norm) return null;
+    // จับคู่รหัสสถานีแบบตรงตัว รองรับทั้งกรณีมี/ไม่มีช่องว่าง (เช่น TMN 02 / TMN02) และวงเล็บต่อท้าย แต่ไม่ให้ TP.1 ตรงกับ TP.10
+    const flexiblePattern = Array.from(norm).map(escapeRegex).join('\\s*');
+    return new RegExp(`^\\s*${flexiblePattern}(\\s*\\(|\\s*$)`, 'i');
+}
+
+function buildPeriodRegex(periodInput) {
+    const pNum = parsePeriodNumber(periodInput);
+    return new RegExp(`^(งวดที่\\s*)?${escapeRegex(pNum)}$`, 'i');
 }
 
 function normalizeStationCode(code) {
@@ -93,7 +110,7 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
     base.note = (equipDoc && equipDoc.inspector_note) ? equipDoc.inspector_note : ((torDoc && torDoc.inspector_note) ? torDoc.inspector_note : '-');
     base.note2 = (torDoc && torDoc.committee_note) ? torDoc.committee_note : '-';
 
-    // ค่าเริ่มต้นให้ทุกคีย์เป็น 'ปกติ' ('p')
+    // ค่าเริ่มต้นให้ทุกคีย์เป็น 'ปกติ' (True)
     const allKeys = [
         'clean', 'pai', 'power', 'power1', 'online', 'wl', 'wl1', 'r',
         'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc',
@@ -103,26 +120,55 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
     ];
     allKeys.forEach(k => { base[k] = 'ปกติ'; });
 
-    // 1. ตรวจสอบจากผลประเมิน TOR (tor_inspection.html)
+    // 1. ตรวจสอบจากผลประเมิน TOR และผลตรวจมาตรฐาน (tor_inspection.html)
+    const stdChecks = (torDoc && torDoc.standard_checks && typeof torDoc.standard_checks === 'object') ? torDoc.standard_checks : null;
+    base.standard_checks = stdChecks;
+
+    const isFalseVal = (v) => v === false || ['false', 'ไม่ผ่าน', 'ชำรุด', 'ขัดข้อง', 'ไม่ถูกต้อง', '0'].includes(String(v || '').trim().toLowerCase());
+
     if (torDoc && Array.isArray(torDoc.evaluations)) {
         base.tor_evaluations = torDoc.evaluations;
+        base.extra_evaluations = torDoc.evaluations.filter(ev => ev.task_type === 'extra');
         torDoc.evaluations.forEach(ev => {
-            const isFail = (ev.result === 'ไม่ผ่าน' || ev.result === 'ชำรุด');
+            const isFail = isFalseVal(ev.result);
             const nameAndKey = `${ev.task_key || ''} ${ev.task_name || ''}`.toLowerCase();
             if (nameAndKey.includes('step_2') || nameAndKey.includes('ความสะอาด') || nameAndKey.includes('ทำความสะอาด')) {
                 base.clean = isFail ? 'ไม่ผ่าน' : 'ผ่าน';
+            }
+            if (nameAndKey.includes('step_3') || nameAndKey.includes('สอบเทียบ')) {
+                if (isFail) {
+                    base.wl = 'ไม่ผ่าน';
+                    base.r = 'ไม่ผ่าน';
+                }
             }
             if (isFail) {
                 if (nameAndKey.includes('ป้าย')) base.pai = 'ชำรุด';
                 if (nameAndKey.includes('ไฟฟ้า')) base.power = 'ชำรุด';
                 if (nameAndKey.includes('หลอดไฟ')) base.power1 = 'ชำรุด';
                 if (nameAndKey.includes('ออนไลน์') || nameAndKey.includes('เว็บ')) base.online = 'ชำรุด';
-                if (nameAndKey.includes('เสาวัดน้ำ') || nameAndKey.includes('staff')) base.pole2 = 'ชำรุด';
+                if (nameAndKey.includes('เสาวัดน้ำ') || nameAndKey.includes('เสาวัดระดับน้ำ') || nameAndKey.includes('staff')) base.pole2 = 'ชำรุด';
             }
         });
     } else {
         base.clean = 'ผ่าน';
+        base.extra_evaluations = [];
     }
+
+    // ค่าจากส่วนตรวจสอบมาตรฐาน (สัมพันธ์กับตารางรายงาน PDF) มีลำดับความสำคัญสูงสุด
+    if (stdChecks) {
+        if (stdChecks.clean !== undefined && stdChecks.clean !== '') base.clean = isFalseVal(stdChecks.clean) ? 'ไม่ผ่าน' : 'ผ่าน';
+        if (stdChecks.calib_wl !== undefined && stdChecks.calib_wl !== '') {
+            base.wl = isFalseVal(stdChecks.calib_wl) ? 'ไม่ผ่าน' : 'ผ่าน';
+            base.wl1 = base.wl;
+        }
+        if (stdChecks.calib_r !== undefined && stdChecks.calib_r !== '') base.r = isFalseVal(stdChecks.calib_r) ? 'ไม่ผ่าน' : 'ผ่าน';
+        if (stdChecks.power !== undefined && stdChecks.power !== '') base.power = isFalseVal(stdChecks.power) ? 'ขัดข้อง' : 'ปกติ';
+    }
+
+    base.extra_tasks_ok = !(base.extra_evaluations || []).some(ev => isFalseVal(ev.result));
+    base.has_wrong_info = false;
+    base.has_missing_equip = false;
+    base.missing_items = [];
 
     // 2. ตรวจสอบจากรายการอุปกรณ์ MAM (mam_equipment.html)
     if (equipDoc && Array.isArray(equipDoc.items)) {
@@ -132,27 +178,55 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
         let cctvCount = 0;
 
         equipDoc.items.forEach(it => {
-            const st = String(it.inspected_status || it.mam_status || '').trim();
-            const isBroken = (st === 'ชำรุด' || st === 'ใช้งานไม่ได้' || st === 'ไม่ผ่าน' || st === '0' || st.toLowerCase() === 'o');
+            const rawSt = (it.inspected_status !== undefined && it.inspected_status !== '') ? it.inspected_status : it.mam_status;
+            const st = (rawSt === null || rawSt === undefined) ? '' : String(rawSt).trim();
+            const stLower = st.toLowerCase();
+            const isWrongInfo = (st === 'แก้ไขข้อมูล' || st === 'แก้ไข ข้อมูล' || it.is_wrong_info === true);
+            const isMissing = (st === 'หายไป' || st === 'สูญหาย' || st === 'อุปกรณ์ที่หายไป');
+            const isBroken = (rawSt === false || stLower === 'false' || st === 'ชำรุด' || st === 'ขัดข้อง' || st === 'ใช้งานไม่ได้' || st === 'ไม่ผ่าน' || st === '0' || isMissing);
+
+            if (isWrongInfo) base.has_wrong_info = true;
+            if (isMissing) {
+                base.has_missing_equip = true;
+                base.missing_items.push(it);
+            }
+            const cat = String(it.category || '').toLowerCase();
             const text = `${it.category || ''} ${it.location_point || ''} ${it.model || ''} ${it.brand || ''}`.toLowerCase();
 
-            if (text.includes('cpu') || text.includes('rtu')) {
-                if (isBroken) base.sta_cpu = 'ชำรุด';
-            } else if (text.includes('ai') || text.includes('analog')) {
+            // ตรวจสอบหมวดย่อย RTU และอุปกรณ์เฉพาะเจาะจงก่อน เพื่อไม่ให้ RTU AI/DI/DO/IO/POWER/GPRS ไปตกที่ CPU
+            if (cat.includes('rtu') && (/\bai\b/.test(cat) || cat.includes('analog'))) {
                 if (isBroken) base.sta_ai = 'ชำรุด';
-            } else if (text.includes('di')) {
+            } else if (cat.includes('rtu') && /\bdi\b/.test(cat)) {
                 if (isBroken) base.sta_di = 'ชำรุด';
-            } else if (text.includes('do')) {
+            } else if (cat.includes('rtu') && /\bdo\b/.test(cat)) {
                 if (isBroken) base.sta_do = 'ชำรุด';
-            } else if (text.includes('io') || text.includes('i/o') || text.includes('mux')) {
+            } else if (cat.includes('rtu') && (cat.includes('i/o') || /\bio\b/.test(cat) || cat.includes('mux'))) {
                 if (isBroken) base.sta_io = 'ชำรุด';
-            } else if (text.includes('plc') || text.includes('logger')) {
+            } else if (cat.includes('rtu') && cat.includes('gprs')) {
+                modemCount++;
+                const targetKey = modemCount === 1 ? 'sta_m1' : 'sta_m2';
+                if (isBroken) base[targetKey] = 'ชำรุด';
+            } else if (cat.includes('rtu') && cat.includes('power')) {
+                powerCount++;
+                const targetKey = powerCount === 1 ? 'sta_p1' : 'sta_p2';
+                if (isBroken) base[targetKey] = 'ชำรุด';
+            } else if (/\bcpu\b/.test(text) || (cat.includes('rtu') && !cat.includes('power') && !cat.includes('gprs'))) {
+                if (isBroken) base.sta_cpu = 'ชำรุด';
+            } else if (/\bai\b/.test(cat) || cat.includes('analog')) {
+                if (isBroken) base.sta_ai = 'ชำรุด';
+            } else if (/\bdi\b/.test(cat)) {
+                if (isBroken) base.sta_di = 'ชำรุด';
+            } else if (/\bdo\b/.test(cat)) {
+                if (isBroken) base.sta_do = 'ชำรุด';
+            } else if (cat.includes('i/o') || /\bio\b/.test(cat) || cat.includes('mux')) {
+                if (isBroken) base.sta_io = 'ชำรุด';
+            } else if (/\bplc\b/.test(text) || text.includes('logger')) {
                 if (isBroken) base.plc = 'ชำรุด';
             } else if (text.includes('modem') || text.includes('router') || text.includes('gprs') || text.includes('โมเด็ม')) {
                 modemCount++;
                 const targetKey = modemCount === 1 ? 'sta_m1' : 'sta_m2';
                 if (isBroken) base[targetKey] = 'ชำรุด';
-            } else if (text.includes('power') || text.includes('solar') || text.includes('charger') || text.includes('แหล่งจ่ายไฟ') || text.includes('โซลาร์')) {
+            } else if (text.includes('powersupply') || text.includes('power') || text.includes('solar') || text.includes('charger') || text.includes('แหล่งจ่ายไฟ') || text.includes('โซลาร์')) {
                 powerCount++;
                 const targetKey = powerCount === 1 ? 'sta_p1' : 'sta_p2';
                 if (isBroken) base[targetKey] = 'ชำรุด';
@@ -164,11 +238,18 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
                 if (isBroken) base.sta_r = 'ชำรุด';
             } else if (text.includes('surge') || text.includes('กันฟ้าผ่า') || text.includes('arrester')) {
                 if (isBroken) base.sta_s = 'ชำรุด';
+            } else if (text.includes('เสาวัดระดับน้ำ') || text.includes('เสาวัดน้ำ') || text.includes('staff')) {
+                if (isBroken) base.pole2 = 'ชำรุด';
+            } else if (text.includes('แผ่นวัดระดับน้ำ') || text.includes('แผ่นวัดน้ำ')) {
+                if (isBroken) {
+                    if (text.includes('ลบ')) base.sta2 = 'ชำรุด';
+                    else base.sta1 = 'ชำรุด';
+                }
             } else if (text.includes('radar') || text.includes('เรดาร์') || text.includes('ultrasonic')) {
                 if (isBroken) base.sta_wl1 = 'ชำรุด';
             } else if (text.includes('float') || text.includes('ลูกลอย') || text.includes('shaft')) {
                 if (isBroken) base.sta_wl2 = 'ชำรุด';
-            } else if (text.includes('bubble') || text.includes('ความดัน') || text.includes('pressure') || text.includes('ระดับน้ำ')) {
+            } else if (text.includes('bubble') || text.includes('ความดัน') || text.includes('pressure') || text.includes('เครื่องวัดระดับน้ำ') || text.includes('ระดับน้ำ')) {
                 if (isBroken) base.sta_wl = 'ชำรุด';
             } else if (text.includes('battery') || text.includes('แบต')) {
                 if (isBroken) base.b2 = 'ชำรุด';
@@ -178,8 +259,6 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
                 if (isBroken) base.sta_gass = 'ชำรุด';
             } else if (text.includes('สลิง')) {
                 if (isBroken) base.sta_saling = 'ชำรุด';
-            } else if (text.includes('เสาวัดน้ำ') || text.includes('staff')) {
-                if (isBroken) base.pole2 = 'ชำรุด';
             }
         });
     }
@@ -195,25 +274,28 @@ async function buildUnifiedInspections(filterOptions = {}) {
     let torQuery = {};
     let equipQuery = {};
 
-    if (term !== 'all' && term !== 'ALL') {
+    if (term && String(term).toLowerCase() !== 'all') {
         const pNum = parsePeriodNumber(term);
         const pLabel = formatPeriodLabel(pNum);
-        legacyQuery.saya = new RegExp(term.replace(/\s+/g, '.*'), 'i');
-        torQuery.period = { $in: [pNum, pLabel] };
-        equipQuery.period = { $in: [pNum, pLabel, String(term).trim()] };
+        const pRegex = buildPeriodRegex(term);
+        legacyQuery.saya = pRegex;
+        torQuery.period = { $in: [pNum, pLabel, `งวดที่ ${pNum}`] };
+        equipQuery.period = { $in: [pNum, pLabel, `งวดที่ ${pNum}`, String(term).trim()] };
     }
-    if (basin !== 'all' && basin !== 'ALL') {
+    if (basin && String(basin).toLowerCase() !== 'all') {
         legacyQuery.code = basin;
         torQuery.basin = basin;
         equipQuery.basin = basin;
     }
-    if (station !== 'all' && station !== 'ALL' && String(station).trim() !== '') {
-        const stReg = new RegExp(String(station).trim(), 'i');
-        legacyQuery.id_name = stReg;
-        torQuery.station_id = stReg;
-        equipQuery.station_code = stReg;
+    if (station && String(station).toLowerCase() !== 'all' && String(station).trim() !== '') {
+        const stReg = buildStationCodeRegex(station);
+        if (stReg) {
+            legacyQuery.id_name = stReg;
+            torQuery.station_id = stReg;
+            equipQuery.station_code = stReg;
+        }
     }
-    if (year !== 'all' && year !== 'ALL') {
+    if (year && String(year).toLowerCase() !== 'all') {
         torQuery.contractYear = String(year).trim();
         equipQuery.contractYear = String(year).trim();
     }
@@ -319,7 +401,7 @@ function checkApiAuth(req, res, next) {
 const upload = multer({
     storage: multer.memoryStorage(),
     fileFilter: (req, file, cb) => /^image\//i.test(file.mimetype) ? cb(null, true) : cb(new Error('รองรับเฉพาะรูปภาพ')),
-    limits: { fileSize: 15 * 1024 * 1024, files: 10 }
+    limits: { fileSize: 15 * 1024 * 1024, files: 50 }
 });
 
 // ==========================================
@@ -519,6 +601,14 @@ app.get('/api/images/:fileId', async (req, res) => {
             { responseType: 'stream' }
         );
         res.setHeader('Cache-Control', 'public, max-age=86400');
+        response.data.on('error', (err) => {
+            console.error('❌ Image stream error:', err.message);
+            if (!res.headersSent) {
+                res.redirect(`https://drive.google.com/thumbnail?id=${fileId}&sz=w800`);
+            } else {
+                res.end();
+            }
+        });
         response.data.pipe(res);
     } catch (error) {
         console.error('❌ Fetch image API error:', error.message);
@@ -776,7 +866,7 @@ app.get('/api/mam/stations', checkApiAuth, async (req, res) => {
 
         const dbCount = await MamEquipment.estimatedDocumentCount();
         if (dbCount > 0) {
-            const query = (basin && basin !== 'ALL') ? { basin: String(basin).trim() } : {};
+            const query = (basin && String(basin).toUpperCase() !== 'ALL') ? { basin: String(basin).trim() } : {};
             const docs = await MamEquipment.find(query, { station_id: 1, station_name: 1 }).lean();
             docs.forEach(item => {
                 const stId = cleanExcelFormulaEscape(item.station_id);
@@ -805,14 +895,16 @@ app.get('/api/mam/equipment', checkApiAuth, async (req, res) => {
         let mappedItems = [];
         let dataSource = 'mam_equipment';
 
+        const stRegex = buildStationCodeRegex(rawStation);
         let dbDocs = await MamEquipment.find({
             $or: [
                 { station_id: rawStation },
-                { station_id: new RegExp(`^${ normStation.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }`, 'i') }
+                { station_id: normStation },
+                ...(stRegex ? [{ station_id: stRegex }] : [])
             ]
         }).lean();
 
-        if (basin && basin !== 'ALL' && dbDocs.length > 0) {
+        if (basin && String(basin).toUpperCase() !== 'ALL' && dbDocs.length > 0) {
             const byBasin = dbDocs.filter(d => d.basin === basin);
             if (byBasin.length > 0) dbDocs = byBasin;
         }
@@ -859,9 +951,13 @@ app.get('/api/mam/equipment', checkApiAuth, async (req, res) => {
     }
 });
 
-app.post('/api/mam/equipment-check', checkApiAuth, async (req, res) => {
+// รองรับทั้ง JSON และ Multipart Form-Data (อัปโหลดรูปอุปกรณ์ที่หายไปสูงสุด 3 รูปต่อรายการ)
+app.post('/api/mam/equipment-check', checkApiAuth, upload.any(), async (req, res) => {
     try {
-        const { contractYear, period, basin, station_code, station_name, items, inspector_note } = req.body;
+        let { contractYear, period, basin, station_code, station_name, items, inspector_note } = req.body;
+        if (typeof items === 'string') {
+            try { items = JSON.parse(items); } catch (e) { items = null; }
+        }
         if (!station_code || !Array.isArray(items)) {
             return res.status(400).json({ success: false, message: 'ข้อมูลสถานีหรือรายการอุปกรณ์ไม่ครบถ้วน' });
         }
@@ -869,13 +965,35 @@ app.post('/api/mam/equipment-check', checkApiAuth, async (req, res) => {
         const now = new Date();
         const yearVal = getThaiFiscalYear(now, contractYear);
         const periodLabel = formatPeriodLabel(period || 'งวดที่1');
+        const cleanStationCode = String(station_code).trim();
+
+        // อัปโหลดรูปภาพประกอบสำหรับอุปกรณ์ที่หายไป (fieldname: missing_photos_<index>)
+        if (Array.isArray(req.files) && req.files.length > 0) {
+            const yearFolder = `ปีงบ_${yearVal}`;
+            const targetFolderId = await getTargetFolderId([yearFolder, periodLabel, basin || 'ไม่ระบุลุ่มน้ำ', cleanStationCode, 'อุปกรณ์ที่หายไป']);
+            for (const file of req.files) {
+                const match = String(file.fieldname || '').match(/^missing_photos_(\d+)$/);
+                if (!match) continue;
+                const itemIdx = parseInt(match[1], 10);
+                if (!items[itemIdx]) continue;
+                const uploaded = await uploadFileToFolder(file, targetFolderId);
+                if (uploaded) {
+                    if (!Array.isArray(items[itemIdx].missing_photos)) {
+                        items[itemIdx].missing_photos = [];
+                    }
+                    if (items[itemIdx].missing_photos.length < 3) {
+                        items[itemIdx].missing_photos.push(uploaded);
+                    }
+                }
+            }
+        }
 
         const recordData = {
             contractYear: yearVal,
             period: periodLabel,
             basin: basin || '-',
-            station_code: String(station_code).trim(),
-            station_name: station_name || station_code,
+            station_code: cleanStationCode,
+            station_name: station_name || cleanStationCode,
             items: items,
             inspector_note: inspector_note || '',
             timestamp: now
@@ -914,12 +1032,14 @@ app.get('/api/mam/tor-tasks', checkApiAuth, async (req, res) => {
         const rawStation = String(station).trim();
         const normStation = normalizeStationCode(rawStation);
 
+        const stRegex = buildStationCodeRegex(rawStation);
         let rows = await MamTorTask.find({
             contract_year: contractYear,
             period: { $in: [periodNum, periodLabel] },
             $or: [
                 { station_id: rawStation },
-                { station_id: new RegExp(`^${ normStation.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }`, 'i') }
+                { station_id: normStation },
+                ...(stRegex ? [{ station_id: stRegex }] : [])
             ]
         }).lean();
 
@@ -1025,6 +1145,7 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 10), async (
             station_name,
             mam_record_id,
             evaluations,
+            standard_checks,
             committee_note,
             inspector_note,
             lat,
@@ -1032,14 +1153,22 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 10), async (
             existingPhotos
         } = req.body;
 
-        // กรณีส่งมาแบบ FormData ค่า evaluations และ existingPhotos จะเป็น JSON String
+        // กรณีส่งมาแบบ FormData ค่า evaluations, standard_checks และ existingPhotos จะเป็น JSON String
         if (typeof evaluations === 'string') {
             try { evaluations = JSON.parse(evaluations); } catch (e) { evaluations = []; }
         }
+        if (typeof standard_checks === 'string' && standard_checks.trim() !== '') {
+            try { standard_checks = JSON.parse(standard_checks); } catch (e) { standard_checks = null; }
+        }
+        let hasExplicitExistingPhotos = false;
         let parsedExistingPhotos = [];
-        if (typeof existingPhotos === 'string' && existingPhotos.trim() !== '') {
-            try { parsedExistingPhotos = JSON.parse(existingPhotos); } catch (e) { parsedExistingPhotos = []; }
+        if (typeof existingPhotos === 'string') {
+            hasExplicitExistingPhotos = true;
+            if (existingPhotos.trim() !== '') {
+                try { parsedExistingPhotos = JSON.parse(existingPhotos); } catch (e) { parsedExistingPhotos = []; }
+            }
         } else if (Array.isArray(existingPhotos)) {
+            hasExplicitExistingPhotos = true;
             parsedExistingPhotos = existingPhotos;
         }
 
@@ -1083,7 +1212,7 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 10), async (
             station_id: cleanStationId
         }).lean();
 
-        const basePhotos = parsedExistingPhotos.length > 0
+        const basePhotos = hasExplicitExistingPhotos
             ? parsedExistingPhotos
             : (prevDoc && Array.isArray(prevDoc.photos) ? prevDoc.photos : []);
 
@@ -1098,6 +1227,7 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 10), async (
             station_name: station_name || cleanStationId,
             mam_record_id: mam_record_id || '',
             evaluations: evaluations,
+            standard_checks: (standard_checks && typeof standard_checks === 'object') ? standard_checks : (prevDoc ? prevDoc.standard_checks : null),
             committee_note: committee_note || '',
             inspector_note: inspector_note || '',
             lat: lat || (prevDoc ? prevDoc.lat : '') || '',
@@ -1142,8 +1272,9 @@ app.get('/api/mam/report/equipment', checkApiAuth, async (req, res) => {
             query.period = { $in: [String(period).trim(), pLabel, parsePeriodNumber(period)] };
         }
         if (basin && basin !== 'all' && basin !== 'ALL') query.basin = basin;
-        if (station && station.trim() !== '' && station !== 'all' && station !== 'ALL') {
-            query.station_code = new RegExp(station.trim(), 'i');
+        if (station && station.trim() !== '' && station.toLowerCase() !== 'all') {
+            const stReg = buildStationCodeRegex(station);
+            if (stReg) query.station_code = stReg;
         }
 
         const data = await EquipmentCheck.find(query).sort({ timestamp: -1 }).lean();
@@ -1168,12 +1299,64 @@ app.get('/api/mam/report/tor', checkApiAuth, async (req, res) => {
             query.period = { $in: [pNum, pLabel] };
         }
         if (basin && basin !== 'all' && basin !== 'ALL') query.basin = basin;
-        if (station && station.trim() !== '' && station !== 'all' && station !== 'ALL') {
-            query.station_id = new RegExp(station.trim(), 'i');
+        if (station && station.trim() !== '' && station.toLowerCase() !== 'all') {
+            const stReg = buildStationCodeRegex(station);
+            if (stReg) query.station_id = stReg;
         }
 
         const data = await TorCheck.find(query).sort({ timestamp: -1 }).lean();
         res.status(200).json({ success: true, count: data.length, data });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// ===============================================
+// 8.3 API สถิติจำนวนสถานีทำ MA (สำหรับหน้า report_summary.html และ PDF)
+// ===============================================
+async function getSummaryBasinStats({ year = 'all', term = 'all', basin = 'all', station = 'all' }) {
+    let totalBasinStations = 0;
+    if (String(station).toLowerCase() !== 'all' && String(station).trim() !== '') {
+        totalBasinStations = 1;
+    } else if (svStationsData) {
+        if (String(basin).toLowerCase() !== 'all') {
+            totalBasinStations = svStationsData[basin] ? Object.keys(svStationsData[basin]).length : 0;
+        } else {
+            Object.values(svStationsData).forEach(stMap => {
+                totalBasinStations += Object.keys(stMap || {}).length;
+            });
+        }
+    }
+
+    const torTaskQuery = {};
+    if (String(year).toLowerCase() !== 'all') torTaskQuery.contract_year = String(year).trim();
+    if (String(term).toLowerCase() !== 'all') {
+        const pNum = parsePeriodNumber(term);
+        torTaskQuery.period = { $in: [pNum, formatPeriodLabel(pNum)] };
+    }
+    if (String(basin).toLowerCase() !== 'all') torTaskQuery.basin = basin;
+    if (String(station).toLowerCase() !== 'all' && String(station).trim() !== '') {
+        const stReg = buildStationCodeRegex(station);
+        if (stReg) torTaskQuery.station_id = stReg;
+    }
+
+    let maStationCount = 0;
+    try {
+        const distinctStations = await MamTorTask.distinct('station_id', torTaskQuery);
+        const normSet = new Set(distinctStations.map(s => normalizeStationCode(s)).filter(Boolean));
+        maStationCount = normSet.size;
+    } catch (e) {
+        maStationCount = 0;
+    }
+
+    return { totalBasinStations, maStationCount };
+}
+
+app.get('/api/report/summary-meta', checkApiAuth, async (req, res) => {
+    try {
+        const { year = 'all', term = 'all', basin = 'all', station = 'all' } = req.query;
+        const stats = await getSummaryBasinStats({ year, term, basin, station });
+        res.status(200).json({ success: true, ...stats });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -1192,23 +1375,26 @@ app.get('/api/report/pdf', async (req, res) => {
         let calibQuery = {};
         let mamEquipQuery = {};
         
-        if (term !== 'all') {
-            calibQuery.myDataPeriod = new RegExp(term.replace(/\s+/g, '.*'), 'i'); 
+        if (String(term).toLowerCase() !== 'all') {
+            calibQuery.myDataPeriod = buildPeriodRegex(term);
         }
-        if (basin !== 'all') {
+        if (String(basin).toLowerCase() !== 'all') {
             calibQuery.myData0 = basin;
             mamEquipQuery.basin = basin;
         }
-        if (station !== 'all' && String(station).trim() !== '') {
-            const stReg = new RegExp(String(station).trim(), 'i');
-            calibQuery.myData1 = stReg;
-            mamEquipQuery.station_id = stReg;
+        if (String(station).toLowerCase() !== 'all' && String(station).trim() !== '') {
+            const stReg = buildStationCodeRegex(station);
+            if (stReg) {
+                calibQuery.myData1 = stReg;
+                mamEquipQuery.station_id = stReg;
+            }
         }
 
-        const [{ unifiedList, torList, equipList }, rawCalibData, mamEquipments] = await Promise.all([
+        const [{ unifiedList, torList, equipList }, rawCalibData, mamEquipments, basinStats] = await Promise.all([
             buildUnifiedInspections({ year, term, basin, station }),
             Calibration.find(calibQuery).lean(),
-            MamEquipment.find(mamEquipQuery).lean()
+            MamEquipment.find(mamEquipQuery).lean(),
+            getSummaryBasinStats({ year, term, basin, station })
         ]);
 
         let calibrationData = rawCalibData;
@@ -1245,6 +1431,10 @@ app.get('/api/report/pdf', async (req, res) => {
                 equipmentChecks: equipList,
                 torChecks: torList,
                 mamEquipments,
+                stationsData: svStationsData || {},
+                totalBasinStations: basinStats.totalBasinStations,
+                maStationCount: basinStats.maStationCount,
+                rawTerm: term,
                 contractYear: (year !== 'all' && year !== 'ALL') ? String(year) : getThaiFiscalYear(new Date())
             }
         );
@@ -1261,7 +1451,8 @@ app.get('/api/report/pdf', async (req, res) => {
 app.post('/webhook/update-station', async (req, res) => {
     try {
         const apiKey = req.headers['x-api-key'];
-        if (apiKey !== process.env.WEBHOOK_SECRET) {
+        const expectedSecret = process.env.WEBHOOK_SECRET || ADMIN_KEY;
+        if (!apiKey || apiKey !== expectedSecret) {
             return res.status(401).json({ success: false, message: 'Unauthorized: Invalid API Key' });
         }
         const now = new Date();

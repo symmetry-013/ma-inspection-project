@@ -93,7 +93,7 @@
                         ออกรายงานสรุป <span class="text-cyan-600">PDF ทางการ</span>
                     </h1>
                     <p class="text-[11px] md:text-xs font-bold text-slate-400">
-                        สร้างเอกสาร PDF รวม 4 ส่วน (ตารางสรุป, สอบเทียบ, ประวัติครุภัณฑ์ MAM 12 หมวด และใบตรวจรับรายสถานี)
+                        สร้างเอกสาร PDF รูปแบบทางการครบชุด (หน้าปก, สารบัญ, เมทริกซ์สรุป, ใบตรวจรับ + งานเพิ่มเติม, สอบเทียบ, ประวัติครุภัณฑ์ และอุปกรณ์ที่หายไป)
                     </p>
                 </div>
             </div>
@@ -144,27 +144,35 @@
                 </div>
             </div>
 
-            <!-- รายละเอียดโครงสร้างรายงาน PDF ทั้ง 4 ส่วน -->
+            <!-- รายละเอียดโครงสร้างรายงาน PDF ทั้ง 7 ส่วน (ตรงตามแบบมาตรฐานทางการ) -->
             <div class="bg-slate-50 border-2 border-slate-200 rounded-2xl p-4 mb-6">
                 <h3 class="text-xs font-extrabold text-slate-700 uppercase mb-2.5 flex items-center gap-1.5">
                     <i class="ph-fill ph-stack text-cyan-600 text-base"></i> โครงสร้างเอกสารที่จะถูกสร้างในไฟล์ PDF ชุดนี้:
                 </h3>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-semibold text-slate-600">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs font-semibold text-slate-600">
                     <div class="flex items-start gap-2 bg-white p-2.5 rounded-xl border border-slate-200">
-                        <span class="bg-cyan-500 text-white font-black text-[10px] px-2 py-0.5 rounded shrink-0">ส่วนที่ 1</span>
-                        <span>ตารางสรุปภาพรวมสถานีโทรมาตร (พร้อมใช้งาน, ความสะอาด, อุปกรณ์ชำรุด, ข้อคิดเห็นกรรมการ)</span>
+                        <span class="bg-slate-700 text-white font-black text-[10px] px-2 py-0.5 rounded shrink-0">หน้า 1-2</span>
+                        <span>หน้าปกทางการ + สารบัญอัตโนมัติ (ระบุเลขหน้าตรงทุกสถานี)</span>
                     </div>
                     <div class="flex items-start gap-2 bg-white p-2.5 rounded-xl border border-slate-200">
-                        <span class="bg-emerald-500 text-white font-black text-[10px] px-2 py-0.5 rounded shrink-0">ส่วนที่ 2</span>
-                        <span>รายงานผลสอบเทียบเซ็นเซอร์ระดับน้ำและน้ำฝน พร้อมรูปถ่ายเปรียบเทียบ เสาวัดน้ำ / RTU / Website</span>
+                        <span class="bg-cyan-500 text-white font-black text-[10px] px-2 py-0.5 rounded shrink-0">หน้า 3</span>
+                        <span>ตารางสรุปภาพรวม 6 ตัวชี้วัด + ตารางเมทริกซ์ 19 คอลัมน์ (✓/✗)</span>
                     </div>
                     <div class="flex items-start gap-2 bg-white p-2.5 rounded-xl border border-slate-200">
-                        <span class="bg-sky-500 text-white font-black text-[10px] px-2 py-0.5 rounded shrink-0">ส่วนที่ 3</span>
-                        <span>ตารางประวัติครุภัณฑ์ประจำสถานี 12 หมวด 4 งวด (ยี่ห้อ, รุ่น, S/N และผลตรวจเช็คจาก MAM)</span>
+                        <span class="bg-pink-500 text-white font-black text-[10px] px-2 py-0.5 rounded shrink-0">หน้า 4</span>
+                        <span>แบบฟอร์มตรวจรับรายสถานี (อุปกรณ์ MAM, ★ ข้อมูลผิด, งานเพิ่มเติม, รูป 4 รูป, ช่องลงนาม)</span>
                     </div>
                     <div class="flex items-start gap-2 bg-white p-2.5 rounded-xl border border-slate-200">
-                        <span class="bg-pink-500 text-white font-black text-[10px] px-2 py-0.5 rounded shrink-0">ส่วนที่ 4</span>
-                        <span>ใบตรวจรับงานรายสถานี (เช็คลิสต์ 26 รายการ, ผลประเมิน TOR, พิกัด GPS, รูปถ่ายหน้างาน และช่องเซ็นชื่อกรรมการ)</span>
+                        <span class="bg-emerald-500 text-white font-black text-[10px] px-2 py-0.5 rounded shrink-0">หน้า 5</span>
+                        <span>ผลสอบเทียบระดับน้ำ + ค่าน้ำฝนรวมใน 1 หน้า พร้อมรูปถ่ายเปรียบเทียบ</span>
+                    </div>
+                    <div class="flex items-start gap-2 bg-white p-2.5 rounded-xl border border-slate-200">
+                        <span class="bg-sky-500 text-white font-black text-[10px] px-2 py-0.5 rounded shrink-0">หน้า 6</span>
+                        <span>ตารางประวัติครุภัณฑ์ 12 หมวดแนวตั้ง รายงวด พร้อมคอลัมน์สถานะ (ปกติ/ขัดข้อง/แก้ไขข้อมูล/หายไป)</span>
+                    </div>
+                    <div class="flex items-start gap-2 bg-white p-2.5 rounded-xl border border-slate-200">
+                        <span class="bg-rose-600 text-white font-black text-[10px] px-2 py-0.5 rounded shrink-0">หน้า 7</span>
+                        <span>รายการอุปกรณ์ที่หายไป พร้อมภาพถ่ายหลักฐาน 3 รูปต่อรายการ (เมื่อพบอุปกรณ์หาย)</span>
                     </div>
                 </div>
             </div>
@@ -182,71 +190,73 @@
             </div>
         </div>
 
-        <!-- แถบสรุปจำนวนข้อมูลที่จะอยู่ในรายงาน PDF -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 md:p-5 shadow-sm flex items-center gap-3.5">
-                <div class="w-12 h-12 rounded-2xl bg-cyan-50 text-cyan-600 flex items-center justify-center text-2xl shrink-0">
-                    <i class="ph-fill ph-broadcast"></i>
-                </div>
-                <div>
-                    <span class="block text-[11px] font-bold text-slate-400 uppercase">สถานีที่จะออกรายงาน</span>
-                    <span id="statStationsCount" class="block text-xl md:text-2xl font-black text-slate-800">0 สถานี</span>
-                </div>
+        <!-- แถบสรุป 6 ตัวชี้วัด (ตรงตามหน้า 3 ของ PDF) -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div class="bg-white border-2 border-slate-200 rounded-2xl p-3.5 shadow-sm text-center">
+                <span class="block text-[10px] font-bold text-slate-400">สถานีทั้งหมด</span>
+                <span id="statTotalBasin" class="block text-xl font-black text-slate-800 mt-0.5">0</span>
             </div>
-
-            <div class="bg-white border-2 border-emerald-200 rounded-2xl p-4 md:p-5 shadow-sm flex items-center gap-3.5">
-                <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-500 flex items-center justify-center text-2xl shrink-0">
-                    <i class="ph-fill ph-check-circle"></i>
-                </div>
-                <div>
-                    <span class="block text-[11px] font-bold text-slate-400 uppercase">สถานะ: ใช้ได้</span>
-                    <span id="statUsableCount" class="block text-xl md:text-2xl font-black text-emerald-600">0 สถานี</span>
-                </div>
+            <div class="bg-white border-2 border-sky-200 rounded-2xl p-3.5 shadow-sm text-center">
+                <span class="block text-[10px] font-bold text-sky-500">สถานีทำ MA</span>
+                <span id="statMaCount" class="block text-xl font-black text-sky-700 mt-0.5">0</span>
             </div>
-
-            <div class="bg-white border-2 border-rose-200 rounded-2xl p-4 md:p-5 shadow-sm flex items-center gap-3.5">
-                <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center text-2xl shrink-0">
-                    <i class="ph-fill ph-warning"></i>
-                </div>
-                <div>
-                    <span class="block text-[11px] font-bold text-slate-400 uppercase">สถานะ: ใช้ไม่ได้</span>
-                    <span id="statUnusableCount" class="block text-xl md:text-2xl font-black text-rose-600">0 สถานี</span>
-                </div>
+            <div class="bg-white border-2 border-cyan-200 rounded-2xl p-3.5 shadow-sm text-center">
+                <span class="block text-[10px] font-bold text-cyan-600">ตรวจงาน MA</span>
+                <span id="statStationsCount" class="block text-xl font-black text-cyan-700 mt-0.5">0</span>
             </div>
-
-            <div class="bg-white border-2 border-purple-200 rounded-2xl p-4 md:p-5 shadow-sm flex items-center gap-3.5">
-                <div class="w-12 h-12 rounded-2xl bg-purple-50 text-purple-500 flex items-center justify-center text-2xl shrink-0">
-                    <i class="ph-fill ph-ruler"></i>
-                </div>
-                <div>
-                    <span class="block text-[11px] font-bold text-slate-400 uppercase">ข้อมูลสอบเทียบ</span>
-                    <span id="statCalibCount" class="block text-xl md:text-2xl font-black text-purple-600">0 รายการ</span>
-                </div>
+            <div class="bg-white border-2 border-teal-200 rounded-2xl p-3.5 shadow-sm text-center">
+                <span class="block text-[10px] font-bold text-teal-600">ความสะอาด (ผ่าน)</span>
+                <span id="statCleanPassCount" class="block text-xl font-black text-teal-700 mt-0.5">0</span>
+            </div>
+            <div class="bg-white border-2 border-purple-200 rounded-2xl p-3.5 shadow-sm text-center">
+                <span class="block text-[10px] font-bold text-purple-600">สอบเทียบ (ผ่าน)</span>
+                <span id="statCalibPassCount" class="block text-xl font-black text-purple-700 mt-0.5">0</span>
+            </div>
+            <div class="bg-white border-2 border-emerald-200 rounded-2xl p-3.5 shadow-sm text-center">
+                <span class="block text-[10px] font-bold text-emerald-600">พร้อมใช้งาน</span>
+                <span id="statUsableCount" class="block text-xl font-black text-emerald-600 mt-0.5">0</span>
             </div>
         </div>
 
-        <!-- ตารางแสดงตัวอย่างข้อมูลก่อนออกรายงาน PDF (Preview Table) -->
+        <!-- ตารางตัวอย่างเมทริกซ์ 19 คอลัมน์ (ตรงตามหน้า 3 ของ PDF) -->
         <div class="puffy-container p-5 md:p-7">
-            <h3 class="text-sm md:text-base font-extrabold text-slate-700 mb-4 flex items-center gap-2 border-b-2 border-slate-100 pb-3">
-                <i class="ph-fill ph-table text-cyan-600 text-xl"></i> ตัวอย่างตารางสรุปข้อมูลสถานีที่จะปรากฏในไฟล์ PDF
-            </h3>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4 border-b-2 border-slate-100 pb-3">
+                <h3 class="text-sm md:text-base font-extrabold text-slate-700 flex items-center gap-2">
+                    <i class="ph-fill ph-table text-cyan-600 text-xl"></i> ตัวอย่างตารางเมทริกซ์สรุปสถานะสถานี (หน้า 3 ของ PDF)
+                </h3>
+                <span id="statCalibBadge" class="text-xs font-bold bg-purple-50 text-purple-700 px-3 py-1 rounded-xl border border-purple-200">
+                    ใบสอบเทียบ: 0 รายการ
+                </span>
+            </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse text-xs">
+                <table class="w-full text-center border-collapse text-[11px]">
                     <thead>
-                        <tr class="bg-slate-100 text-slate-600 uppercase text-[11px] border-b-2 border-slate-200">
-                            <th class="p-3 font-extrabold text-center w-12">ลำดับ</th>
-                            <th class="p-3 font-extrabold w-28">รหัสสถานี</th>
-                            <th class="p-3 font-extrabold">ชื่อสถานี</th>
-                            <th class="p-3 font-extrabold text-center w-24">พร้อมใช้งาน</th>
-                            <th class="p-3 font-extrabold text-center w-24">ความสะอาด</th>
-                            <th class="p-3 font-extrabold">อุปกรณ์ที่ชำรุด</th>
-                            <th class="p-3 font-extrabold">หมายเหตุ / ข้อคิดเห็นกรรมการ</th>
+                        <tr class="bg-slate-100 text-slate-700 border border-slate-300">
+                            <th class="p-2 border border-slate-300 font-extrabold">ลำดับ</th>
+                            <th class="p-2 border border-slate-300 font-extrabold min-w-[72px]">รหัส</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">พร้อมใช้งาน</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">ความสะอาด</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">สอบเทียบ WL</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">สอบเทียบ R</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">ระบบไฟฟ้า</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">RTU</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">Modem</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">PowerSupply</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">CCTV</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">น้ำฝน</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">ระดับน้ำ</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">ท่อลม</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">สายสลิง</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">แบตฯ</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">ข้อมูลผิด</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">หายไป</th>
+                            <th class="p-1.5 border border-slate-300 font-bold">งานเพิ่มเติม</th>
                         </tr>
                     </thead>
                     <tbody id="previewTableBody">
                         <tr>
-                            <td colspan="7" class="p-8 text-center text-slate-400 font-bold">
+                            <td colspan="19" class="p-8 text-center text-slate-400 font-bold">
                                 กำลังโหลดตัวอย่างข้อมูล...
                             </td>
                         </tr>
@@ -274,52 +284,55 @@
         };
 
         const isBrokenValue = (val) => {
-            const v = (val || '').toString().trim().toLowerCase();
-            return v === 'o' || v === 'ชำรุด' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้';
+            if (val === false) return true;
+            if (val === true || val === null || val === undefined) return false;
+            const v = String(val).trim().toLowerCase();
+            return v === 'false' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
         };
 
-        // เงื่อนไขเดิม 100% ในการประเมินสถานะสถานีสำหรับตารางสรุปหน้าแรกของ PDF
-        function evaluateStationSummary(item) {
-            const eqMap = (typeof equipmentMap !== 'undefined') ? equipmentMap : {
-                clean: "ความสะอาด", pai: "ป้ายสถานี", power: "ระบบไฟฟ้า", power1: "หลอดไฟ",
-                online: "เว็บไซต์ไม่ออนไลน์", wl: "ระดับน้ำ(1)", wl1: "ระดับน้ำ(แก้)", r: "ค่าน้ำฝน",
-                sta_cpu: "CPU", sta_ai: "AI", sta_di: "DI", sta_do: "DO", sta_io: "IO", plc: "PLC",
-                sta_m1: "Modem 1", sta_m2: "Modem 2", sta_p1: "Power 1", sta_p2: "Power 2",
-                sta_cctv1: "CCTV1", sta_cctv2: "CCTV2", sta_r: "Rain Gauge", sta_s: "Surge",
-                sta_wl: "WL(bubble)", sta_tro: "ท่อลม", sta_gass: "ถังแก๊ส", sta_wl1: "WL(Radar)",
-                sta_wl2: "WL(float)", sta_saling: "สายสลิง", b2: "แบตเตอรี่", 
-                sta1: "แผ่นวัดน้ำ(บวก)", sta2: "แผ่นวัดน้ำ(ลบ)", pole2: "เสาวัดน้ำ"
-            };
+        // ประเมินเมทริกซ์ 17 ช่อง (ตรงกับหน้า 3 ของ PDF)
+        function evaluateStationMatrix(item) {
+            const isBroken = (k) => isBrokenValue(item[k]);
+            const mamItems = Array.isArray(item.mam_items) ? item.mam_items : [];
 
-            const brokenList = [];
-            Object.keys(eqMap).forEach(key => {
-                if (isBrokenValue(item[key])) {
-                    brokenList.push(eqMap[key]);
-                }
-            });
+            const cleanOk = !isBroken('clean');
+            const calibWlOk = !isBroken('wl') && !isBroken('wl1');
+            const calibROk = !isBroken('r');
+            const powerOk = !isBroken('power');
+            const rtuOk = !['sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc'].some(isBroken);
+            const modemOk = !(isBroken('sta_m1') && isBroken('sta_m2')) && !(isBroken('sta_m1') && !item.sta_m2);
+            const powerSupplyOk = !(isBroken('sta_p1') && isBroken('sta_p2')) && !(isBroken('sta_p1') && !item.sta_p2);
+            const cctvOk = !isBroken('sta_cctv1') && !isBroken('sta_cctv2');
+            const rainOk = !isBroken('sta_r');
+            const wlSensorOk = !isBroken('sta_wl') && !isBroken('sta_wl1') && !isBroken('sta_wl2');
+            const airTubeOk = !isBroken('sta_tro');
+            const slingOk = !isBroken('sta_saling');
+            const batteryOk = !isBroken('b2');
 
-            let isSystemBroken = false;
+            const infoOk = !(item.has_wrong_info === true || mamItems.some(it => String(it.inspected_status || '').trim() === 'แก้ไขข้อมูล' || it.is_wrong_info === true));
+            const noMissingOk = !(item.has_missing_equip === true || mamItems.some(it => ['หายไป', 'สูญหาย'].includes(String(it.inspected_status || '').trim())));
+            const extraEvals = Array.isArray(item.extra_evaluations) ? item.extra_evaluations : (Array.isArray(item.tor_evaluations) ? item.tor_evaluations.filter(e => e.task_type === 'extra') : []);
+            const extraOk = item.extra_tasks_ok !== undefined ? Boolean(item.extra_tasks_ok) : !extraEvals.some(ev => isBrokenValue(ev.result));
+
             const groupA = [
                 'power', 'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc',
                 'sta_cctv1', 'sta_cctv2', 'sta_r', 'sta_s', 'sta_wl', 'sta_tro',
                 'sta_gass', 'sta_wl2', 'sta_saling', 'sta_wl1'
             ];
-            if (groupA.some(key => isBrokenValue(item[key]))) {
-                isSystemBroken = true;
-            }
-            if (isBrokenValue(item.sta_m1) && isBrokenValue(item.sta_m2)) isSystemBroken = true;
-            if (isBrokenValue(item.sta_p1) && isBrokenValue(item.sta_p2)) isSystemBroken = true;
-
-            let cleanStatus = item.clean || 'ผ่าน';
-            const cleanLower = String(cleanStatus).toLowerCase();
-            if (cleanLower === 'o' || cleanLower === 'ไม่ผ่าน' || cleanLower === 'ชำรุด') cleanStatus = 'ไม่ผ่าน';
-            else cleanStatus = 'ผ่าน';
+            let isSystemBroken = groupA.some(isBroken);
+            if (isBroken('sta_m1') && isBroken('sta_m2')) isSystemBroken = true;
+            if (isBroken('sta_p1') && isBroken('sta_p2')) isSystemBroken = true;
+            const readyOk = !isSystemBroken;
 
             return {
-                isSystemBroken,
-                statusText: isSystemBroken ? 'ใช้ไม่ได้' : 'ใช้ได้',
-                cleanStatus,
-                brokenDesc: brokenList.join(', ') || '-'
+                readyOk,
+                cleanOk,
+                calibPassOk: calibWlOk && calibROk,
+                columns: [
+                    readyOk, cleanOk, calibWlOk, calibROk, powerOk, rtuOk, modemOk,
+                    powerSupplyOk, cctvOk, rainOk, wlSensorOk, airTubeOk, slingOk,
+                    batteryOk, infoOk, noMissingOk, extraOk
+                ]
             };
         }
 
@@ -334,12 +347,28 @@
             return String(y);
         }
 
+        function normalizeStationCode(code) {
+            if (!code) return '';
+            return String(code).trim().split('(')[0].trim().replace(/\s+/g, '').toUpperCase();
+        }
+
         function lookupStationName(code, basin) {
             if (!code || typeof stationsData === 'undefined') return '';
             const c = String(code).trim();
-            if (basin && stationsData[basin] && stationsData[basin][c]) return stationsData[basin][c];
+            const normC = normalizeStationCode(c);
+            if (basin && stationsData[basin]) {
+                if (stationsData[basin][c]) return stationsData[basin][c];
+                for (const k of Object.keys(stationsData[basin])) {
+                    if (normalizeStationCode(k) === normC) return stationsData[basin][k];
+                }
+            }
             for (const bKey of Object.keys(stationsData)) {
-                if (stationsData[bKey] && stationsData[bKey][c]) return stationsData[bKey][c];
+                if (stationsData[bKey]) {
+                    if (stationsData[bKey][c]) return stationsData[bKey][c];
+                    for (const k of Object.keys(stationsData[bKey])) {
+                        if (normalizeStationCode(k) === normC) return stationsData[bKey][k];
+                    }
+                }
             }
             return '';
         }
@@ -441,14 +470,12 @@
                 if (year !== 'all' && getFiscalYear(item) !== year) return false;
                 if (term !== 'all') {
                     const pNum = term.replace(/\D/g, '');
-                    const itemP = String(item.saya || item.period || '').replace(/\s+/g, '');
-                    if (!itemP.includes(pNum) && itemP !== term) return false;
+                    const itemPNum = String(item.saya || item.period || '').replace(/\D/g, '');
+                    if (itemPNum !== pNum) return false;
                 }
                 if (basin !== 'all' && item.code !== basin && item.basin !== basin) return false;
                 if (station !== 'all') {
-                    const code = String(item.id_name || '').trim().toUpperCase();
-                    const target = String(station).trim().toUpperCase();
-                    if (code !== target && !code.startsWith(target)) return false;
+                    if (normalizeStationCode(item.id_name) !== normalizeStationCode(station)) return false;
                 }
                 return true;
             });
@@ -457,69 +484,80 @@
                 if (year !== 'all' && getFiscalYear(item) !== year) return false;
                 if (term !== 'all') {
                     const pNum = term.replace(/\D/g, '');
-                    const itemP = String(item.myDataPeriod || '').replace(/\s+/g, '');
-                    if (!itemP.includes(pNum) && itemP !== term) return false;
+                    const itemPNum = String(item.myDataPeriod || '').replace(/\D/g, '');
+                    if (itemPNum !== pNum) return false;
                 }
                 if (basin !== 'all' && item.myData0 !== basin) return false;
                 if (station !== 'all') {
-                    const code = String(item.myData1 || '').trim().toUpperCase();
-                    const target = String(station).trim().toUpperCase();
-                    if (code !== target && !code.startsWith(target)) return false;
+                    if (normalizeStationCode(item.myData1) !== normalizeStationCode(station)) return false;
                 }
                 return true;
             });
 
             let usable = 0;
-            let unusable = 0;
+            let cleanPass = 0;
+            let calibPass = 0;
             const tbody = document.getElementById('previewTableBody');
+
+            // คำนวณจำนวนสถานีทั้งหมดในกลุ่มลุ่มน้ำที่เลือกจาก constants.js
+            let totalBasinCount = 0;
+            if (station !== 'all') {
+                totalBasinCount = 1;
+            } else if (typeof stationsData !== 'undefined') {
+                if (basin !== 'all') totalBasinCount = stationsData[basin] ? Object.keys(stationsData[basin]).length : 0;
+                else Object.values(stationsData).forEach(m => { totalBasinCount += Object.keys(m || {}).length; });
+            }
 
             if (filteredIns.length === 0) {
                 tbody.innerHTML = `
                     <tr>
-                        <td colspan="7" class="p-8 text-center text-slate-400 font-bold">
+                        <td colspan="19" class="p-8 text-center text-slate-400 font-bold">
                             ไม่พบข้อมูลสถานีตามตัวกรองที่เลือก
                         </td>
                     </tr>`;
             } else {
                 let rowsHtml = '';
                 filteredIns.forEach((item, idx) => {
-                    const sum = evaluateStationSummary(item);
-                    if (sum.isSystemBroken) unusable++;
-                    else usable++;
+                    const mx = evaluateStationMatrix(item);
+                    if (mx.readyOk) usable++;
+                    if (mx.cleanOk) cleanPass++;
+                    if (mx.calibPassOk) calibPass++;
 
                     const stCode = item.id_name || '-';
                     const bName = item.code || item.basin || '-';
                     const stName = lookupStationName(stCode, bName) || item.name_id || stCode;
 
+                    const cellsHtml = mx.columns.map(ok => ok
+                        ? `<td class="p-1.5 border border-slate-300 text-emerald-700 font-black">✓</td>`
+                        : `<td class="p-1.5 border border-slate-300 bg-rose-500 text-white font-black">✗</td>`
+                    ).join('');
+
                     rowsHtml += `
-                    <tr class="border-b border-slate-100 hover:bg-cyan-50/40">
-                        <td class="p-3 text-center font-bold text-slate-400">${idx + 1}</td>
-                        <td class="p-3 font-extrabold text-slate-800">${safeEscape(stCode)}</td>
-                        <td class="p-3 font-semibold text-slate-700">${safeEscape(stName)}</td>
-                        <td class="p-3 text-center">
-                            <span class="px-2 py-0.5 rounded text-[11px] font-extrabold ${sum.isSystemBroken ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">
-                                ${sum.statusText}
-                            </span>
-                        </td>
-                        <td class="p-3 text-center font-bold ${sum.cleanStatus === 'ผ่าน' ? 'text-sky-600' : 'text-rose-600'}">
-                            ${sum.cleanStatus}
-                        </td>
-                        <td class="p-3 font-semibold ${sum.brokenDesc !== '-' ? 'text-rose-600' : 'text-slate-400'}">
-                            ${safeEscape(sum.brokenDesc)}
-                        </td>
-                        <td class="p-3 text-slate-600">
-                            <div><b>หน้างาน:</b> ${safeEscape(item.note || '-')}</div>
-                            <div class="text-violet-700"><b>กรรมการ:</b> ${safeEscape(item.note2 || '-')}</div>
-                        </td>
+                    <tr class="hover:bg-cyan-50/40">
+                        <td class="p-2 border border-slate-300 font-bold text-slate-500">${idx + 1}</td>
+                        <td class="p-2 border border-slate-300 font-extrabold text-slate-800 whitespace-nowrap" title="${safeEscape(stName)}">${safeEscape(stCode)}</td>
+                        ${cellsHtml}
                     </tr>`;
                 });
                 tbody.innerHTML = rowsHtml;
             }
 
-            document.getElementById('statStationsCount').textContent = `${filteredIns.length} สถานี`;
-            document.getElementById('statUsableCount').textContent = `${usable} สถานี`;
-            document.getElementById('statUnusableCount').textContent = `${unusable} สถานี`;
-            document.getElementById('statCalibCount').textContent = `${filteredCal.length} รายการ`;
+            document.getElementById('statTotalBasin').textContent = totalBasinCount || filteredIns.length;
+            document.getElementById('statMaCount').textContent = filteredIns.length;
+            document.getElementById('statStationsCount').textContent = filteredIns.length;
+            document.getElementById('statCleanPassCount').textContent = cleanPass;
+            document.getElementById('statCalibPassCount').textContent = calibPass;
+            document.getElementById('statUsableCount').textContent = usable;
+            document.getElementById('statCalibBadge').textContent = `ใบสอบเทียบ: ${filteredCal.length} รายการ`;
+
+            // ดึงจำนวนสถานีทำ MA จริงจากฐานข้อมูล MAM
+            fetch(`${API_BASE}/api/report/summary-meta?year=${encodeURIComponent(year)}&term=${encodeURIComponent(term)}&basin=${encodeURIComponent(basin)}&station=${encodeURIComponent(station)}`, {
+                headers: { 'Accept': 'application/json' }
+            }).then(r => r.ok ? r.json() : null).then(meta => {
+                if (meta && meta.success && meta.maStationCount > 0) {
+                    document.getElementById('statMaCount').textContent = meta.maStationCount;
+                }
+            }).catch(() => {});
         }
 
         function downloadPDFReport() {

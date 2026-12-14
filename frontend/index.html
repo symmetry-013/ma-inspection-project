@@ -349,7 +349,7 @@
             if (savedSession) {
                 try {
                     const parsed = JSON.parse(savedSession);
-                    if (parsed && parsed.authenticated === true && parsed.username === VALID_USER) {
+                    if (parsed && parsed.authenticated === true && parsed.username) {
                         unlockApp(parsed.username);
                         return;
                     }

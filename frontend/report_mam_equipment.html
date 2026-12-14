@@ -152,34 +152,41 @@
             </button>
         </div>
 
-        <!-- แถบสรุปภาพรวม (Summary Stats) -->
-        <div id="summaryStats" class="hidden grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-            <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 md:p-5 shadow-sm flex items-center gap-3 md:gap-4">
-                <div class="w-11 h-11 md:w-12 md:h-12 rounded-full bg-indigo-50 text-indigo-500 flex items-center justify-center text-2xl shrink-0"><i class="ph-fill ph-files"></i></div>
+        <!-- แถบสรุปภาพรวม (Summary Stats ตรงตาม 4 สถานะใน PDF) -->
+        <div id="summaryStats" class="hidden grid-cols-2 lg:grid-cols-5 gap-3 mb-8">
+            <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-indigo-50 text-indigo-500 flex items-center justify-center text-xl shrink-0"><i class="ph-fill ph-files"></i></div>
                 <div>
-                    <span class="block text-[11px] font-bold text-slate-400 uppercase">รายงานที่พบ</span>
-                    <span id="statTotal" class="block text-xl md:text-2xl font-black text-slate-700">0</span>
+                    <span class="block text-[10px] font-bold text-slate-400 uppercase">รายงานที่พบ</span>
+                    <span id="statTotal" class="block text-xl font-black text-slate-700">0</span>
                 </div>
             </div>
-            <div class="bg-white border-2 border-slate-200 rounded-2xl p-4 md:p-5 shadow-sm flex items-center gap-3 md:gap-4">
-                <div class="w-11 h-11 md:w-12 md:h-12 rounded-full bg-sky-50 text-sky-500 flex items-center justify-center text-2xl shrink-0"><i class="ph-fill ph-hard-drives"></i></div>
+            <div class="bg-white border-2 border-emerald-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center text-xl shrink-0"><i class="ph-fill ph-check-circle"></i></div>
                 <div>
-                    <span class="block text-[11px] font-bold text-slate-400 uppercase">อุปกรณ์ทั้งหมด</span>
-                    <span id="statItems" class="block text-xl md:text-2xl font-black text-slate-700">0</span>
+                    <span class="block text-[10px] font-bold text-slate-400 uppercase">ปกติ</span>
+                    <span id="statWorking" class="block text-xl font-black text-emerald-600">0</span>
                 </div>
             </div>
-            <div class="bg-white border-2 border-emerald-200 rounded-2xl p-4 md:p-5 shadow-sm flex items-center gap-3 md:gap-4">
-                <div class="w-11 h-11 md:w-12 md:h-12 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center text-2xl shrink-0"><i class="ph-fill ph-check-circle"></i></div>
+            <div class="bg-white border-2 border-rose-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center text-xl shrink-0"><i class="ph-fill ph-x-circle"></i></div>
                 <div>
-                    <span class="block text-[11px] font-bold text-slate-400 uppercase">สถานะ: ใช้งานได้</span>
-                    <span id="statWorking" class="block text-xl md:text-2xl font-black text-emerald-600">0</span>
+                    <span class="block text-[10px] font-bold text-slate-400 uppercase">ขัดข้อง</span>
+                    <span id="statBroken" class="block text-xl font-black text-rose-600">0</span>
                 </div>
             </div>
-            <div class="bg-white border-2 border-rose-200 rounded-2xl p-4 md:p-5 shadow-sm flex items-center gap-3 md:gap-4">
-                <div class="w-11 h-11 md:w-12 md:h-12 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center text-2xl shrink-0"><i class="ph-fill ph-x-circle"></i></div>
+            <div class="bg-white border-2 border-amber-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-amber-50 text-amber-500 flex items-center justify-center text-xl shrink-0"><i class="ph-fill ph-pencil-simple"></i></div>
                 <div>
-                    <span class="block text-[11px] font-bold text-slate-400 uppercase">สถานะ: ชำรุด</span>
-                    <span id="statBroken" class="block text-xl md:text-2xl font-black text-rose-600">0</span>
+                    <span class="block text-[10px] font-bold text-slate-400 uppercase">แก้ไขข้อมูล</span>
+                    <span id="statEditInfo" class="block text-xl font-black text-amber-600">0</span>
+                </div>
+            </div>
+            <div class="col-span-2 lg:col-span-1 bg-white border-2 border-red-300 rounded-2xl p-4 shadow-sm flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-red-50 text-red-700 flex items-center justify-center text-xl shrink-0"><i class="ph-fill ph-warning-octagon"></i></div>
+                <div>
+                    <span class="block text-[10px] font-bold text-slate-400 uppercase">หายไป</span>
+                    <span id="statMissing" class="block text-xl font-black text-red-700">0</span>
                 </div>
             </div>
         </div>
@@ -208,16 +215,28 @@
             return String(str || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
         };
 
+        function normalizeStationCode(code) {
+            if (!code) return '';
+            return String(code).trim().split('(')[0].trim().replace(/\s+/g, '').toUpperCase();
+        }
+
         // ค้นหาชื่อสถานีจาก constants.js (stationsData)
         function lookupStationNameFromConstants(stationCode, basinName) {
             if (!stationCode || typeof stationsData === 'undefined') return '';
             const cleanCode = String(stationCode).trim();
-            if (basinName && stationsData[basinName] && stationsData[basinName][cleanCode]) {
-                return stationsData[basinName][cleanCode];
+            const normCode = normalizeStationCode(cleanCode);
+            if (basinName && stationsData[basinName]) {
+                if (stationsData[basinName][cleanCode]) return stationsData[basinName][cleanCode];
+                for (const k of Object.keys(stationsData[basinName])) {
+                    if (normalizeStationCode(k) === normCode) return stationsData[basinName][k];
+                }
             }
             for (const bKey of Object.keys(stationsData)) {
-                if (stationsData[bKey] && stationsData[bKey][cleanCode]) {
-                    return stationsData[bKey][cleanCode];
+                if (stationsData[bKey]) {
+                    if (stationsData[bKey][cleanCode]) return stationsData[bKey][cleanCode];
+                    for (const k of Object.keys(stationsData[bKey])) {
+                        if (normalizeStationCode(k) === normCode) return stationsData[bKey][k];
+                    }
                 }
             }
             return '';
@@ -261,7 +280,6 @@
             const basin = document.getElementById("filterBasin").value;
             populateStationsDropdown(basin);
             onStationChange();
-            fetchReports();
         }
 
         function onStationChange() {
@@ -353,10 +371,33 @@
             }
         }
 
+        function normalizeEquipStatus(status) {
+            if (status === false) return 'ขัดข้อง';
+            const s = String(status || '').trim();
+            const sl = s.toLowerCase();
+            if (s === 'หายไป' || s === 'สูญหาย' || s === 'อุปกรณ์ที่หายไป') return 'หายไป';
+            if (s === 'แก้ไขข้อมูล' || s === 'แก้ไข ข้อมูล') return 'แก้ไขข้อมูล';
+            if (sl === 'false' || s === 'ขัดข้อง' || s === 'ชำรุด' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === '0') return 'ขัดข้อง';
+            if (sl === 'true' || s === 'ปกติ' || s === 'ใช้งานได้' || s === 'ผ่าน') return 'ปกติ';
+            return s || 'ปกติ';
+        }
+
         function getStatusBadge(status) {
-            if (status === 'ใช้งานได้') return '<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200 whitespace-nowrap"><i class="ph-bold ph-check-circle"></i> ใช้งานได้</span>';
-            if (status === 'ชำรุด') return '<span class="bg-rose-100 text-rose-700 px-2 py-0.5 rounded text-[10px] font-bold border border-rose-200 whitespace-nowrap"><i class="ph-bold ph-x-circle"></i> ชำรุด</span>';
-            return `<span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200 whitespace-nowrap"><i class="ph-bold ph-question"></i> ${safeEscape(status)}</span>`;
+            const norm = normalizeEquipStatus(status);
+            if (norm === 'ปกติ') return '<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200 whitespace-nowrap"><i class="ph-bold ph-check-circle"></i> ปกติ</span>';
+            if (norm === 'ขัดข้อง') return '<span class="bg-rose-100 text-rose-700 px-2 py-0.5 rounded text-[10px] font-bold border border-rose-200 whitespace-nowrap"><i class="ph-bold ph-x-circle"></i> ขัดข้อง</span>';
+            if (norm === 'แก้ไขข้อมูล') return '<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-[10px] font-bold border border-amber-300 whitespace-nowrap"><i class="ph-bold ph-pencil-simple"></i> แก้ไขข้อมูล ★</span>';
+            if (norm === 'หายไป') return '<span class="bg-red-700 text-white px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap"><i class="ph-bold ph-warning-octagon"></i> หายไป</span>';
+            return `<span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200 whitespace-nowrap">${safeEscape(norm)}</span>`;
+        }
+
+        function resolvePhotoUrl(rawUrl) {
+            if (!rawUrl) return '';
+            const s = String(rawUrl).trim();
+            const m = s.match(/\/api\/images\/([a-zA-Z0-9_-]+)/) || s.match(/[?&]id=([a-zA-Z0-9_-]+)/) || s.match(/\/d\/([a-zA-Z0-9_-]+)/);
+            if (m) return `${API_BASE}/api/images/${m[1]}`;
+            if (s.startsWith('/')) return `${API_BASE}${s}`;
+            return s;
         }
 
         function renderReports(reports) {
@@ -373,9 +414,10 @@
             }
 
             let html = "";
-            let totalItems = 0;
             let totalWorking = 0;
             let totalBroken = 0;
+            let totalEditInfo = 0;
+            let totalMissing = 0;
 
             reports.forEach((report) => {
                 const dateStr = new Date(report.timestamp).toLocaleString('th-TH', { 
@@ -386,17 +428,24 @@
                 const constName = lookupStationNameFromConstants(stCode, report.basin);
                 const stName = constName || report.station_name || stCode;
 
-                let working = 0, broken = 0;
+                let working = 0, broken = 0, editInfo = 0, missing = 0;
                 let itemsHtml = "";
+                const missingItemsList = [];
 
                 if (Array.isArray(report.items)) {
                     report.items.forEach((item, i) => {
-                        totalItems++;
-                        const st = item.inspected_status || 'ไม่ทราบ';
-                        if (st === 'ใช้งานได้') { working++; totalWorking++; }
-                        else if (st === 'ชำรุด') { broken++; totalBroken++; }
+                        const st = normalizeEquipStatus(item.inspected_status || item.mam_status);
+                        if (st === 'ปกติ') { working++; totalWorking++; }
+                        else if (st === 'ขัดข้อง') { broken++; totalBroken++; }
+                        else if (st === 'แก้ไขข้อมูล') { editInfo++; totalEditInfo++; }
+                        else if (st === 'หายไป') { missing++; totalMissing++; missingItemsList.push(item); }
 
                         const installDate = (item.install_date && String(item.install_date).trim() !== '') ? item.install_date : '-';
+                        let remarkDisplay = item.inspected_remark || '-';
+                        if (st === 'แก้ไขข้อมูล') {
+                            const corr = [item.corrected_brand, item.corrected_model, item.corrected_sn ? `S/N:${item.corrected_sn}` : ''].filter(Boolean).join(' / ');
+                            if (corr) remarkDisplay = `ข้อมูลถูก: ${corr}${item.inspected_remark ? ' — ' + item.inspected_remark : ''}`;
+                        }
 
                         itemsHtml += `
                             <tr class="border-b border-slate-100 table-row-hover text-[11px] md:text-xs">
@@ -406,10 +455,33 @@
                                 <td class="p-2 md:p-3 font-mono text-sky-600">${safeEscape(item.serial_number)}</td>
                                 <td class="p-2 md:p-3 text-center whitespace-nowrap font-semibold text-amber-700">${safeEscape(installDate)}</td>
                                 <td class="p-2 md:p-3 text-center">${getStatusBadge(st)}</td>
-                                <td class="p-2 md:p-3 text-rose-600 font-semibold text-[10px]">${safeEscape(item.inspected_remark || '-')}</td>
+                                <td class="p-2 md:p-3 text-rose-600 font-semibold text-[10px]">${safeEscape(remarkDisplay)}</td>
                             </tr>
                         `;
                     });
+                }
+
+                let missingGalleryHtml = '';
+                if (missingItemsList.length > 0) {
+                    missingGalleryHtml = `
+                    <div class="p-4 bg-red-50/60 border-t-2 border-red-200 space-y-3">
+                        <h4 class="text-xs font-extrabold text-red-700 flex items-center gap-1.5">
+                            <i class="ph-fill ph-warning-octagon text-base"></i> รายการอุปกรณ์ที่หายไปและหลักฐานภาพถ่าย (${missingItemsList.length} รายการ)
+                        </h4>
+                        ${missingItemsList.map(m => {
+                            const mPhotos = Array.isArray(m.missing_photos) ? m.missing_photos.slice(0, 3) : [];
+                            return `
+                            <div class="bg-white p-3 rounded-xl border border-red-200">
+                                <div class="text-xs font-extrabold text-slate-800 mb-2">
+                                    ${safeEscape(m.category)} — ${safeEscape(m.brand)} / ${safeEscape(m.model)} <span class="text-sky-600 font-mono">(S/N: ${safeEscape(m.serial_number)})</span>
+                                </div>
+                                ${mPhotos.length > 0 ? `
+                                <div class="grid grid-cols-3 gap-2">
+                                    ${mPhotos.map(ph => `<img src="${safeEscape(resolvePhotoUrl(ph.thumbnailUrl || ph.webViewLink || ph.url))}" class="w-full h-24 object-cover rounded-lg border border-slate-200" onerror="this.style.display='none'">`).join('')}
+                                </div>` : `<span class="text-[11px] text-slate-400">ไม่มีภาพถ่ายประกอบ</span>`}
+                            </div>`;
+                        }).join('')}
+                    </div>`;
                 }
 
                 html += `
@@ -425,14 +497,22 @@
                             </h3>
                             <p class="text-xs font-bold text-slate-500 mt-1"><i class="ph-bold ph-calendar-blank"></i> บันทึกเมื่อ: ${dateStr}</p>
                         </div>
-                        <div class="flex gap-3 bg-white p-2.5 rounded-xl border border-slate-200 shrink-0 shadow-sm">
-                            <div class="text-center px-3 border-r border-slate-100">
-                                <span class="block text-[10px] font-bold text-slate-400 uppercase">ใช้งานได้</span>
-                                <span class="block text-lg font-black text-emerald-600">${working}</span>
+                        <div class="flex flex-wrap gap-2 bg-white p-2 rounded-xl border border-slate-200 shrink-0 shadow-sm text-center">
+                            <div class="px-2.5 border-r border-slate-100">
+                                <span class="block text-[9px] font-bold text-slate-400">ปกติ</span>
+                                <span class="block text-base font-black text-emerald-600">${working}</span>
                             </div>
-                            <div class="text-center px-3">
-                                <span class="block text-[10px] font-bold text-slate-400 uppercase">ชำรุด</span>
-                                <span class="block text-lg font-black text-rose-600">${broken}</span>
+                            <div class="px-2.5 border-r border-slate-100">
+                                <span class="block text-[9px] font-bold text-slate-400">ขัดข้อง</span>
+                                <span class="block text-base font-black text-rose-600">${broken}</span>
+                            </div>
+                            <div class="px-2.5 border-r border-slate-100">
+                                <span class="block text-[9px] font-bold text-slate-400">แก้ไขข้อมูล</span>
+                                <span class="block text-base font-black text-amber-600">${editInfo}</span>
+                            </div>
+                            <div class="px-2.5">
+                                <span class="block text-[9px] font-bold text-slate-400">หายไป</span>
+                                <span class="block text-base font-black text-red-700">${missing}</span>
                             </div>
                         </div>
                     </div>
@@ -461,13 +541,15 @@
                             </tbody>
                         </table>
                     </div>
+                    ${missingGalleryHtml}
                 </div>`;
             });
 
             document.getElementById("statTotal").textContent = reports.length;
-            document.getElementById("statItems").textContent = totalItems;
             document.getElementById("statWorking").textContent = totalWorking;
             document.getElementById("statBroken").textContent = totalBroken;
+            document.getElementById("statEditInfo").textContent = totalEditInfo;
+            document.getElementById("statMissing").textContent = totalMissing;
             stats.classList.remove("hidden");
             stats.classList.add("grid");
 
