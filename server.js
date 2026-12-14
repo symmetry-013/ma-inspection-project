@@ -73,7 +73,28 @@ function buildPeriodRegex(periodInput) {
 
 function normalizeStationCode(code) {
     if (!code) return '';
-    return String(code).trim().split('(')[0].trim().replace(/\s+/g, '').toUpperCase();
+    let s = String(code).trim().split('(')[0].trim().replace(/\s+/g, '').toUpperCase();
+    if (/^TG\.\d+$/.test(s)) s = s.replace('.', '');
+    return s;
+}
+
+// จับคู่ชื่อกลุ่มลุ่มน้ำระหว่างแอปกับฐานข้อมูล MAM (5 ลุ่มน้ำที่ชื่อสะกดต่างกัน)
+const BASIN_ALIAS_MAP = {
+    'โขงอีสาน': ['โขงอีสาน', 'โขงตะวันออกเฉียงเหนือ'],
+    'โขงตะวันออกเฉียงเหนือ': ['โขงตะวันออกเฉียงเหนือ', 'โขงอีสาน'],
+    'ชายทะเลฝั่งตะวันออก': ['ชายทะเลฝั่งตะวันออก', 'ชายฝั่งทะเลตะวันออก'],
+    'ชายฝั่งทะเลตะวันออก': ['ชายฝั่งทะเลตะวันออก', 'ชายทะเลฝั่งตะวันออก'],
+    'เพชรบุรี-ประจวบคีรีขันธ์': ['เพชรบุรี-ประจวบคีรีขันธ์', 'เพชรบุรี - ประจวบคีรีขันธ์'],
+    'เพชรบุรี - ประจวบคีรีขันธ์': ['เพชรบุรี - ประจวบคีรีขันธ์', 'เพชรบุรี-ประจวบคีรีขันธ์'],
+    'โตนเลสาป': ['โตนเลสาป', 'โตนเลสาบ'],
+    'โตนเลสาบ': ['โตนเลสาบ', 'โตนเลสาป'],
+    'KRC': ['KRC', 'โครงการงานจ้างปรับปรุงระบบโทรมาตรติดตามสถานการณ์น้ำในพื้นที่โครงการส่งน้ำและบำรุงรักษาปราณบุรี']
+};
+
+function getBasinAliases(basin) {
+    const clean = String(basin || '').trim();
+    if (!clean || clean.toLowerCase() === 'all') return [];
+    return BASIN_ALIAS_MAP[clean] || [clean];
 }
 
 function parsePeriodNumber(periodInput) {
@@ -114,6 +135,13 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
     // หมายเหตุผู้ตรวจสอบ (จาก mam_equipment) และความเห็นกรรมการ (จาก tor_inspection)
     base.note = (equipDoc && equipDoc.inspector_note) ? equipDoc.inspector_note : ((torDoc && torDoc.inspector_note) ? torDoc.inspector_note : '-');
     base.note2 = (torDoc && torDoc.committee_note) ? torDoc.committee_note : '-';
+
+    // ชื่อจริง-นามสกุลจริงของผู้ตรวจสอบ (จาก User ที่ล็อกอินบันทึกข้อมูล)
+    base.tor_inspector_name = (torDoc && torDoc.inspector_name) ? String(torDoc.inspector_name).trim() : '';
+    base.equip_inspector_name = (equipDoc && equipDoc.inspector_name) ? String(equipDoc.inspector_name).trim() : '';
+    base.inspector_name = base.tor_inspector_name || base.equip_inspector_name || '';
+    base.inspector_username = (torDoc && torDoc.inspector_username) || (equipDoc && equipDoc.inspector_username) || '';
+    base.inspector_role = (torDoc && torDoc.inspector_role) || (equipDoc && equipDoc.inspector_role) || '';
 
     // ค่าเริ่มต้นให้ทุกคีย์เป็น 'ปกติ' (True)
     const allKeys = [
@@ -314,9 +342,11 @@ async function buildUnifiedInspections(filterOptions = {}) {
         equipQuery.period = { $in: [pNum, pLabel, `งวดที่ ${pNum}`, String(term).trim()] };
     }
     if (basin && String(basin).toLowerCase() !== 'all') {
-        legacyQuery.code = basin;
-        torQuery.basin = basin;
-        equipQuery.basin = basin;
+        const aliases = getBasinAliases(basin);
+        const basinCond = aliases.length > 1 ? { $in: aliases } : basin;
+        legacyQuery.code = basinCond;
+        torQuery.basin = basinCond;
+        equipQuery.basin = basinCond;
     }
     if (station && String(station).toLowerCase() !== 'all' && String(station).trim() !== '') {
         const stReg = buildStationCodeRegex(station);
@@ -391,6 +421,11 @@ async function buildUnifiedInspections(filterOptions = {}) {
                 existing.lon = leg.lon;
                 existing.geoAddress = leg.geoAddress || existing.geoAddress;
             }
+            if (!existing.inspector_name && leg.inspector_name) {
+                existing.inspector_name = leg.inspector_name;
+                existing.inspector_username = leg.inspector_username || '';
+                existing.inspector_role = leg.inspector_role || '';
+            }
         }
     });
 
@@ -460,6 +495,9 @@ const EquipmentCheckSchema = new mongoose.Schema({
     station_name: String,
     items: Array,
     inspector_note: String,
+    inspector_name: String,
+    inspector_username: String,
+    inspector_role: String,
     timestamp: { type: Date, default: Date.now }
 }, { strict: false, timestamps: true });
 const EquipmentCheck = mongoose.model('EquipmentCheck', EquipmentCheckSchema);
@@ -475,6 +513,9 @@ const TorCheckSchema = new mongoose.Schema({
     evaluations: Array,
     committee_note: String,
     inspector_note: String,
+    inspector_name: String,
+    inspector_username: String,
+    inspector_role: String,
     lat: String,
     lon: String,
     geoAddress: String,
@@ -590,6 +631,50 @@ async function resolveSessionUser(req) {
         };
     }
     return null;
+}
+
+// ดึงชื่อจริง-นามสกุลจริงของผู้ตรวจสอบ/ผู้สอบเทียบจาก User ที่ล็อกอินอยู่ (ยืนยันผ่าน Token + DB)
+async function extractInspectorInfo(req) {
+    try {
+        const user = await resolveSessionUser(req);
+        if (user && user.fullName) {
+            return {
+                inspector_name: String(user.fullName).trim(),
+                inspector_username: String(user.username || '').trim(),
+                inspector_role: String(user.role || '').trim()
+            };
+        }
+    } catch (e) {}
+
+    // กรณี fallback จาก Header หรือ Body (หากยังไม่ได้รีเฟรช Token)
+    let headerName = '';
+    let headerUser = '';
+    try {
+        if (req.headers['x-inspector-name']) headerName = decodeURIComponent(String(req.headers['x-inspector-name'])).trim();
+        if (req.headers['x-inspector-user']) headerUser = decodeURIComponent(String(req.headers['x-inspector-user'])).trim();
+    } catch (e) {}
+
+    const bodyName = req.body && req.body.inspector_name ? String(req.body.inspector_name).trim() : '';
+    const bodyUser = req.body && req.body.inspector_username ? String(req.body.inspector_username).trim() : '';
+    const finalUsername = headerUser || bodyUser;
+    if (finalUsername) {
+        try {
+            const dbUser = await User.findOne({ username: finalUsername }).lean();
+            if (dbUser && dbUser.fullName) {
+                return {
+                    inspector_name: String(dbUser.fullName).trim(),
+                    inspector_username: String(dbUser.username || '').trim(),
+                    inspector_role: String(dbUser.role || '').trim()
+                };
+            }
+        } catch (e) {}
+    }
+
+    return {
+        inspector_name: headerName || bodyName || '',
+        inspector_username: finalUsername || '',
+        inspector_role: ''
+    };
 }
 
 async function requireAdmin(req, res, next) {
@@ -1120,6 +1205,12 @@ app.post('/api/inspection', upload.array('photos', 10), async (req, res) => {
         }
         
         formData.photos = photos;
+        const inspectorInfo = await extractInspectorInfo(req);
+        if (inspectorInfo.inspector_name) {
+            formData.inspector_name = inspectorInfo.inspector_name;
+            formData.inspector_username = inspectorInfo.inspector_username;
+            formData.inspector_role = inspectorInfo.inspector_role;
+        }
         const newInspection = new Inspection(formData);
         await newInspection.save();
         
@@ -1166,6 +1257,12 @@ app.post('/api/calibration', upload.fields(calibrationUploadFields), async (req,
             }
         }));
 
+        const inspectorInfo = await extractInspectorInfo(req);
+        if (inspectorInfo.inspector_name) {
+            formData.inspector_name = inspectorInfo.inspector_name;
+            formData.inspector_username = inspectorInfo.inspector_username;
+            formData.inspector_role = inspectorInfo.inspector_role;
+        }
         const newCalibration = new Calibration(formData);
         await newCalibration.save();
         
@@ -1250,7 +1347,8 @@ app.get('/api/mam/stations', checkApiAuth, async (req, res) => {
 
         const dbCount = await MamEquipment.estimatedDocumentCount();
         if (dbCount > 0) {
-            const query = (basin && String(basin).toUpperCase() !== 'ALL') ? { basin: String(basin).trim() } : {};
+            const aliases = getBasinAliases(basin);
+            const query = aliases.length > 0 ? { basin: { $in: aliases } } : {};
             const docs = await MamEquipment.find(query, { station_id: 1, station_name: 1 }).lean();
             docs.forEach(item => {
                 const stId = cleanExcelFormulaEscape(item.station_id);
@@ -1289,7 +1387,8 @@ app.get('/api/mam/equipment', checkApiAuth, async (req, res) => {
         }).lean();
 
         if (basin && String(basin).toUpperCase() !== 'ALL' && dbDocs.length > 0) {
-            const byBasin = dbDocs.filter(d => d.basin === basin);
+            const aliases = getBasinAliases(basin);
+            const byBasin = dbDocs.filter(d => aliases.includes(d.basin));
             if (byBasin.length > 0) dbDocs = byBasin;
         }
 
@@ -1411,6 +1510,7 @@ app.post('/api/mam/equipment-check', checkApiAuth, upload.any(), async (req, res
             }
         }
 
+        const inspectorInfo = await extractInspectorInfo(req);
         const recordData = {
             contractYear: yearVal,
             period: periodLabel,
@@ -1419,6 +1519,9 @@ app.post('/api/mam/equipment-check', checkApiAuth, upload.any(), async (req, res
             station_name: station_name || cleanStationCode,
             items: items,
             inspector_note: inspector_note || '',
+            inspector_name: inspectorInfo.inspector_name || '',
+            inspector_username: inspectorInfo.inspector_username || '',
+            inspector_role: inspectorInfo.inspector_role || '',
             timestamp: now
         };
 
@@ -1641,6 +1744,7 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 10), async (
 
         const finalPhotos = [...basePhotos, ...uploadedPhotos];
 
+        const inspectorInfo = await extractInspectorInfo(req);
         const recordData = {
             contractYear: yearVal,
             period: periodNum,
@@ -1653,6 +1757,9 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 10), async (
             standard_checks: (standard_checks && typeof standard_checks === 'object') ? standard_checks : (prevDoc ? prevDoc.standard_checks : null),
             committee_note: committee_note || '',
             inspector_note: inspector_note || '',
+            inspector_name: inspectorInfo.inspector_name || (prevDoc ? prevDoc.inspector_name : '') || '',
+            inspector_username: inspectorInfo.inspector_username || (prevDoc ? prevDoc.inspector_username : '') || '',
+            inspector_role: inspectorInfo.inspector_role || (prevDoc ? prevDoc.inspector_role : '') || '',
             lat: lat || (prevDoc ? prevDoc.lat : '') || '',
             lon: lon || (prevDoc ? prevDoc.lon : '') || '',
             geoAddress: (lat && lon) ? geoAddress : ((prevDoc && prevDoc.geoAddress) ? prevDoc.geoAddress : 'ไม่ระบุพิกัด'),
@@ -1757,7 +1864,10 @@ async function getSummaryBasinStats({ year = 'all', term = 'all', basin = 'all',
         const pNum = parsePeriodNumber(term);
         torTaskQuery.period = { $in: [pNum, formatPeriodLabel(pNum)] };
     }
-    if (String(basin).toLowerCase() !== 'all') torTaskQuery.basin = basin;
+    if (String(basin).toLowerCase() !== 'all') {
+        const aliases = getBasinAliases(basin);
+        torTaskQuery.basin = aliases.length > 1 ? { $in: aliases } : basin;
+    }
     if (String(station).toLowerCase() !== 'all' && String(station).trim() !== '') {
         const stReg = buildStationCodeRegex(station);
         if (stReg) torTaskQuery.station_id = stReg;
@@ -1802,8 +1912,9 @@ app.get('/api/report/pdf', async (req, res) => {
             calibQuery.myDataPeriod = buildPeriodRegex(term);
         }
         if (String(basin).toLowerCase() !== 'all') {
-            calibQuery.myData0 = basin;
-            mamEquipQuery.basin = basin;
+            const aliases = getBasinAliases(basin);
+            calibQuery.myData0 = aliases.length > 1 ? { $in: aliases } : basin;
+            mamEquipQuery.basin = aliases.length > 1 ? { $in: aliases } : basin;
         }
         if (String(station).toLowerCase() !== 'all' && String(station).trim() !== '') {
             const stReg = buildStationCodeRegex(station);

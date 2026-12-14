@@ -81,7 +81,9 @@ const STANDARD_12_EQUIPMENT_ROWS = [
 
 function normalizeCode(str) {
     if (!str) return '';
-    return String(str).trim().split('(')[0].trim().replace(/\s+/g, '').toUpperCase();
+    let s = String(str).trim().split('(')[0].trim().replace(/\s+/g, '').toUpperCase();
+    if (/^TG\.\d+$/.test(s)) s = s.replace('.', '');
+    return s;
 }
 
 function parsePeriodNum(periodStr) {
@@ -134,7 +136,50 @@ function isBrokenValue(val) {
     if (val === false) return true;
     if (val === true || val === null || val === undefined) return false;
     const v = String(val).trim().toLowerCase();
-    return v === 'false' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
+    // รองรับค่าสถานะชำรุด/ไม่ผ่าน และค่าประวัติเดิมใน DB ("o") เพื่อไม่ให้ข้อมูลเก่าผิดเพี้ยน
+    return v === 'false' || v === 'o' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
+}
+
+// รวมรายการอุปกรณ์ที่ชำรุดจริงของแต่ละสถานี (สำหรับตารางสรุปรายละเอียดหน้า 4)
+function buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap) {
+    const brokenList = [];
+    const seen = new Set();
+    const addBroken = (label) => {
+        const s = String(label || '').trim();
+        if (!s || seen.has(s)) return;
+        seen.add(s);
+        brokenList.push(s);
+    };
+
+    const flags = (matrix && matrix.sensorFlags) ? matrix.sensorFlags : getStationSensorFlags(item && item.id_name);
+
+    if (!matrix.cleanOk) addBroken('ความสะอาด');
+    if (flags.hasWL && !matrix.calibWlOk) addBroken('สอบเทียบระดับน้ำ (WL)');
+    if (flags.hasR && !matrix.calibROk) addBroken('สอบเทียบน้ำฝน (R)');
+
+    if (matrix.mamItems && matrix.mamItems.length > 0) {
+        matrix.mamItems.forEach(it => {
+            if (!it) return;
+            const normSt = normalizeEquipStatus(it.inspected_status || it.mam_status);
+            if (normSt === 'ขัดข้อง' || normSt === 'หายไป' || it.is_added_missing === true) {
+                const baseName = it.category || 'อุปกรณ์';
+                const suffix = normSt === 'หายไป' ? ' (หายไป)' : (it.is_added_missing ? ' (ไม่พบใน MAM)' : '');
+                addBroken(`${baseName}${suffix}`);
+            }
+        });
+        if (!matrix.powerOk) addBroken('ระบบไฟฟ้า');
+    } else if (equipmentMap) {
+        Object.keys(equipmentMap).forEach(k => {
+            if (k === 'clean') return;
+            if (!flags.hasWL && ['wl', 'wl1', 'sta_wl', 'sta_wl1', 'sta_wl2'].includes(k)) return;
+            if (!flags.hasR && ['r', 'sta_r'].includes(k)) return;
+            if (isBrokenValue(item[k])) {
+                addBroken(equipmentMap[k]);
+            }
+        });
+    }
+
+    return brokenList.length > 0 ? brokenList.join(', ') : '-';
 }
 
 // =======================================================
@@ -482,6 +527,7 @@ async function generateInspectionPDF(
         const reportDateStr = getThaiDate(inspections.length > 0 ? (inspections[0].timestamp || inspections[0].createdAt || new Date()) : new Date());
 
         // เตรียมข้อมูลวิเคราะห์แต่ละสถานีไว้ล่วงหน้า
+        const matchedCalibIds = new Set();
         const stationBundle = inspections.map((item) => {
             const normSt = normalizeCode(item.id_name);
             const itemPNum = parsePeriodNum(item.saya || item.period || rawTerm);
@@ -494,9 +540,38 @@ async function generateInspectionPDF(
             const calibDoc = calibrations.find(c => normalizeCode(c.myData1) === normSt && (!itemPNum || parsePeriodNum(c.myDataPeriod) === itemPNum))
                 || calibrations.find(c => normalizeCode(c.myData1) === normSt)
                 || null;
+            if (calibDoc && calibDoc._id) matchedCalibIds.add(String(calibDoc._id));
+
             const stMamBase = mamEquipments.filter(m => normalizeCode(m.station_id || m.station_code) === normSt);
             const matrix = evaluateStationMatrix(item, equipDoc, torDoc);
             const stName = lookupStationName(item.id_name, item.code || basin) || item.name_id || item.id_name || '-';
+
+            const inspectorName = String(
+                (torDoc && torDoc.inspector_name) ||
+                (equipDoc && equipDoc.inspector_name) ||
+                item.inspector_name ||
+                ''
+            ).trim();
+            const inspectorRole = String(
+                (torDoc && torDoc.inspector_role) ||
+                (equipDoc && equipDoc.inspector_role) ||
+                item.inspector_role ||
+                ''
+            ).trim();
+            const equipInspectorName = String(
+                (equipDoc && equipDoc.inspector_name) ||
+                item.equip_inspector_name ||
+                inspectorName ||
+                ''
+            ).trim();
+            const calibratorName = String(
+                (calibDoc && calibDoc.inspector_name) ||
+                ''
+            ).trim();
+
+            const brokenEquipText = buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap);
+            const rawNote = (equipDoc && equipDoc.inspector_note) || (torDoc && torDoc.inspector_note) || item.note || '';
+            const rawCommitteeNote = (torDoc && torDoc.committee_note) || item.note2 || '';
 
             return {
                 item,
@@ -509,7 +584,14 @@ async function generateInspectionPDF(
                 torDoc,
                 calibDoc,
                 stMamBase,
-                matrix
+                matrix,
+                inspectorName,
+                inspectorRole,
+                equipInspectorName,
+                calibratorName,
+                brokenEquipText,
+                noteText: String(rawNote || '').trim() || '-',
+                committeeNoteText: String(rawCommitteeNote || '').trim() || '-'
             };
         });
 
@@ -699,7 +781,113 @@ async function generateInspectionPDF(
         }
 
         // ============================================================================
-        // รายละเอียดแต่ละสถานี (หน้า 4: แบบฟอร์มตรวจรับ, หน้า 5: สอบเทียบ, หน้า 6: ประวัติครุภัณฑ์, หน้า 7: อุปกรณ์ที่หายไป)
+        // หน้า 4: ตารางสรุปรายละเอียดสภาพสถานี อุปกรณ์ที่ชำรุด หมายเหตุ ข้อคิดเห็นกรรมการ และผู้ตรวจสอบ
+        // ============================================================================
+        doc.addPage({ size: 'A4', layout: 'portrait', margin: 25 });
+        const detailSummaryPageIdx = currentPageIndex();
+        tocEntries.push({
+            level: 2,
+            title: `1.2 ตารางสรุปรายละเอียดสภาพสถานีและอุปกรณ์ที่ชำรุด`,
+            pageIndex: detailSummaryPageIdx
+        });
+
+        doc.font('ThaiBold').fontSize(14).fillColor('#0f172a');
+        doc.text(safeText(`ตารางสรุปรายละเอียดสภาพสถานีและอุปกรณ์ที่ชำรุด — ลุ่มน้ำ${basinLabel}`), 25, 24, { width: 545, align: 'center', lineBreak: false });
+        doc.font('ThaiBold').fontSize(10).fillColor('#dc2626');
+        doc.text(safeText(`งวดการตรวจสอบ : ${termDisplay}  |  จำนวนสถานีที่ตรวจ : ${stationBundle.length} สถานี`), 25, 44, { width: 545, align: 'center', lineBreak: false });
+
+        const dStartX = 25;
+        // ลำดับ | รหัสสถานี | ชื่อสถานี | พร้อมใช้งาน | ความสะอาด | อุปกรณ์ที่ชำรุด | หมายเหตุ | ข้อคิดเห็นกรรมการ | ผู้ตรวจสอบ (รวม 545pt)
+        const dWidths = [22, 48, 86, 50, 46, 104, 65, 67, 57];
+        const dHeaders = ['ลำดับ', 'รหัสสถานี', 'ชื่อสถานี', 'พร้อมใช้งาน', 'ความสะอาด', 'อุปกรณ์ที่ชำรุด', 'หมายเหตุ', 'ข้อคิดเห็นกรรมการ', 'ผู้ตรวจสอบ'];
+        const dX = [];
+        let dAccX = dStartX;
+        dWidths.forEach(w => { dX.push(dAccX); dAccX += w; });
+        const dTotalW = dAccX - dStartX;
+
+        const drawDetailSummaryHeader = (yPos) => {
+            const hh = 24;
+            doc.rect(dStartX, yPos, dTotalW, hh).fillAndStroke('#f1f5f9', '#334155');
+            dX.forEach((x, idx) => {
+                if (idx > 0) doc.moveTo(x, yPos).lineTo(x, yPos + hh).lineWidth(0.7).stroke('#334155');
+            });
+            doc.font('ThaiBold').fontSize(7.1).fillColor('#0f172a');
+            dHeaders.forEach((lbl, idx) => {
+                doc.text(safeText(lbl), dX[idx] + 1, yPos + 7.5, { width: dWidths[idx] - 2, align: 'center', lineBreak: false });
+            });
+            return yPos + hh;
+        };
+
+        let dY = drawDetailSummaryHeader(64);
+
+        if (stationBundle.length === 0) {
+            doc.rect(dStartX, dY, dTotalW, 28).lineWidth(0.6).stroke('#94a3b8');
+            doc.font('ThaiRegular').fontSize(9).fillColor('#64748b');
+            doc.text(safeText('ไม่พบข้อมูลการตรวจสอบสถานีตามเงื่อนไขที่เลือก'), dStartX, dY + 8, { width: dTotalW, align: 'center' });
+        } else {
+            stationBundle.forEach((b, idx) => {
+                const readyLabel = b.matrix.readyOk ? 'ใช้ได้' : 'ใช้ไม่ได้';
+                const cleanLabel = b.matrix.cleanOk ? 'ผ่าน' : 'ไม่ผ่าน';
+                const inspectorLabel = b.inspectorName || '-';
+
+                doc.font('ThaiRegular').fontSize(7.4);
+                const hName = doc.heightOfString(safeText(b.stName), { width: dWidths[2] - 6 });
+                const hBroken = doc.heightOfString(safeText(b.brokenEquipText), { width: dWidths[5] - 6 });
+                const hNote = doc.heightOfString(safeText(b.noteText), { width: dWidths[6] - 6 });
+                const hComm = doc.heightOfString(safeText(b.committeeNoteText), { width: dWidths[7] - 6 });
+                const hInsp = doc.heightOfString(safeText(inspectorLabel), { width: dWidths[8] - 6 });
+
+                const rowH = Math.max(22, Math.ceil(Math.max(hName, hBroken, hNote, hComm, hInsp) + 10));
+
+                if (dY + rowH > 792) {
+                    doc.addPage({ size: 'A4', layout: 'portrait', margin: 25 });
+                    dY = drawDetailSummaryHeader(28);
+                }
+
+                // แถบสีสลับบางๆ อ่านง่าย
+                if (idx % 2 === 1) {
+                    doc.rect(dStartX, dY, dTotalW, rowH).fill('#fafafa');
+                }
+                doc.rect(dStartX, dY, dTotalW, rowH).lineWidth(0.6).stroke('#64748b');
+                dX.forEach((x, cIdx) => {
+                    if (cIdx > 0) doc.moveTo(x, dY).lineTo(x, dY + rowH).lineWidth(0.5).stroke('#94a3b8');
+                });
+
+                const padTop = 5;
+                // 0. ลำดับ
+                doc.font('ThaiRegular').fontSize(7.5).fillColor('#0f172a');
+                doc.text(safeText(`${idx + 1}`), dX[0] + 2, dY + padTop, { width: dWidths[0] - 4, align: 'center' });
+                // 1. รหัสสถานี
+                doc.font('ThaiBold').fontSize(7.5).fillColor('#0f172a');
+                doc.text(safeText(b.stCode), dX[1] + 2, dY + padTop, { width: dWidths[1] - 4, align: 'center' });
+                // 2. ชื่อสถานี
+                doc.font('ThaiRegular').fontSize(7.4).fillColor('#1e293b');
+                doc.text(safeText(b.stName), dX[2] + 3, dY + padTop, { width: dWidths[2] - 6, align: 'left' });
+                // 3. พร้อมใช้งาน
+                doc.font('ThaiBold').fontSize(7.5).fillColor(b.matrix.readyOk ? '#15803d' : '#dc2626');
+                doc.text(safeText(readyLabel), dX[3] + 2, dY + padTop, { width: dWidths[3] - 4, align: 'center' });
+                // 4. ความสะอาด
+                doc.font('ThaiBold').fontSize(7.5).fillColor(b.matrix.cleanOk ? '#15803d' : '#dc2626');
+                doc.text(safeText(cleanLabel), dX[4] + 2, dY + padTop, { width: dWidths[4] - 4, align: 'center' });
+                // 5. อุปกรณ์ที่ชำรุด
+                doc.font(b.brokenEquipText !== '-' ? 'ThaiBold' : 'ThaiRegular').fontSize(7.3).fillColor(b.brokenEquipText !== '-' ? '#b91c1c' : '#64748b');
+                doc.text(safeText(b.brokenEquipText), dX[5] + 3, dY + padTop, { width: dWidths[5] - 6, align: b.brokenEquipText === '-' ? 'center' : 'left' });
+                // 6. หมายเหตุ
+                doc.font('ThaiRegular').fontSize(7.3).fillColor('#334155');
+                doc.text(safeText(b.noteText), dX[6] + 3, dY + padTop, { width: dWidths[6] - 6, align: b.noteText === '-' ? 'center' : 'left' });
+                // 7. ข้อคิดเห็นกรรมการ
+                doc.font('ThaiRegular').fontSize(7.3).fillColor('#334155');
+                doc.text(safeText(b.committeeNoteText), dX[7] + 3, dY + padTop, { width: dWidths[7] - 6, align: b.committeeNoteText === '-' ? 'center' : 'left' });
+                // 8. ผู้ตรวจสอบ
+                doc.font('ThaiBold').fontSize(7.1).fillColor('#0369a1');
+                doc.text(safeText(inspectorLabel), dX[8] + 3, dY + padTop, { width: dWidths[8] - 6, align: 'center' });
+
+                dY += rowH;
+            });
+        }
+
+        // ============================================================================
+        // รายละเอียดแต่ละสถานี (หน้า 5+: แบบฟอร์มตรวจรับ, สอบเทียบ, ประวัติครุภัณฑ์, อุปกรณ์ที่หายไป)
         // ============================================================================
         if (stationBundle.length > 0) {
             tocEntries.push({
@@ -709,12 +897,134 @@ async function generateInspectionPDF(
             });
         }
 
+        // ฟังก์ชันช่วยวาดหน้าสอบเทียบ (ใช้ได้ทั้งสถานีที่มีผลตรวจและสถานีที่มีเฉพาะผลสอบเทียบ)
+        const renderCalibrationPages = async (calibDoc, stCode, stFlags, fallbackInspectorName = '') => {
+            if (!calibDoc) return;
+            const calibDate = calibDoc.timestamp || calibDoc.createdAt || new Date();
+            const calibratorDisplay = String(calibDoc.inspector_name || fallbackInspectorName || '').trim() || '-';
+            const hasWlData = Boolean(calibDoc.myData4 || calibDoc.myData5 || calibDoc.myData6 || calibDoc.myFileUrl || calibDoc.myFileUrl2 || calibDoc.myFileUrl3);
+            const hasRainData = Boolean(calibDoc.myData11 || calibDoc.myData12 || calibDoc.myData13 || calibDoc.myFileUrl7 || calibDoc.myFileUrl8);
+            const showWl = (stFlags ? stFlags.hasWL : true) || hasWlData;
+            const showRain = (stFlags ? stFlags.hasR : true) || hasRainData;
+
+            doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+
+            let curSectionY = 30;
+            if (showWl) {
+                doc.font('ThaiBold').fontSize(12.5).fillColor('#0f172a');
+                doc.text(safeText(`1. สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดระดับน้ำ สถานี “${calibDoc.myData1 || stCode}”`), 40, curSectionY, { width: 515, lineBreak: false });
+                doc.font('ThaiRegular').fontSize(9.5).fillColor('#1e293b');
+                doc.text(safeText(`วันที่บันทึกค่า: ${getThaiDate(calibDate)}  |  ครั้งที่ 1 เวลา ${getThaiTime(calibDate)} น.  |  ผู้สอบเทียบ: ${calibratorDisplay}`), 40, curSectionY + 19, { width: 515, lineBreak: false });
+
+                let cY = curSectionY + 38;
+                doc.rect(40, cY, 171, 20).stroke('#334155');
+                doc.rect(211, cY, 171, 20).stroke('#334155');
+                doc.rect(382, cY, 171, 20).stroke('#334155');
+                doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
+                doc.text(safeText('รูปที่ 1 ค่าแผ่นวัดระดับน้ำ'), 40, cY + 4, { width: 171, align: 'center' });
+                doc.text(safeText('รูปที่ 2 ค่า RTU'), 211, cY + 4, { width: 171, align: 'center' });
+                doc.text(safeText('รูปที่ 3 Website'), 382, cY + 4, { width: 171, align: 'center' });
+
+                cY += 20;
+                doc.rect(40, cY, 171, 130).stroke('#334155');
+                doc.rect(211, cY, 171, 130).stroke('#334155');
+                doc.rect(382, cY, 171, 130).stroke('#334155');
+                await renderImageBox(calibDoc.myFileUrl, 40, cY, 171, 130);
+                await renderImageBox(calibDoc.myFileUrl2, 211, cY, 171, 130);
+                await renderImageBox(calibDoc.myFileUrl3, 382, cY, 171, 130);
+
+                cY += 130;
+                doc.rect(40, cY, 171, 22).stroke('#334155');
+                doc.rect(211, cY, 171, 22).stroke('#334155');
+                doc.rect(382, cY, 171, 22).stroke('#334155');
+                doc.font('ThaiBold').fontSize(10).fillColor('#dc2626');
+                doc.text(safeText(`${calibDoc.myData4 || '-'} ม.รสม.`), 40, cY + 5, { width: 171, align: 'center' });
+                doc.text(safeText(`${calibDoc.myData5 || '-'} ม.รสม.`), 211, cY + 5, { width: 171, align: 'center' });
+                doc.text(safeText(`${calibDoc.myData6 || '-'} ม.รสม.`), 382, cY + 5, { width: 171, align: 'center' });
+
+                cY += 28;
+                doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
+                doc.text(safeText(`หมายเหตุ : ${calibDoc.myData7 || '-'}`), 40, cY, { width: 515 });
+                curSectionY = 342;
+            }
+
+            if (showRain) {
+                let rY = curSectionY;
+                const rainNo = showWl ? '2.' : '1.';
+                doc.font('ThaiBold').fontSize(12.5).fillColor('#0f172a');
+                doc.text(safeText(`${rainNo} สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดค่าน้ำฝน สถานี “${calibDoc.myData1 || stCode}”`), 40, rY, { width: 515, lineBreak: false });
+                doc.font('ThaiRegular').fontSize(9.5).fillColor('#1e293b');
+                doc.text(safeText(`วันที่บันทึกค่า: ${getThaiDate(calibDate)}  |  เวลา ${getThaiTime(calibDate)} น.  |  ผู้สอบเทียบ: ${calibratorDisplay}`), 40, rY + 19, { width: 515, lineBreak: false });
+                doc.text(safeText(`จำนวนเคาะจากกระบอกน้ำฝน ${calibDoc.myData11 || '-'} ครั้ง`), 40, rY + 36, { width: 515, lineBreak: false });
+
+                rY += 58;
+                doc.rect(40, rY, 256, 20).stroke('#334155');
+                doc.rect(296, rY, 256, 20).stroke('#334155');
+                doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
+                doc.text(safeText('รูปที่ 1 ค่า RTU'), 40, rY + 4, { width: 256, align: 'center' });
+                doc.text(safeText('รูปที่ 2 ค่า Website'), 296, rY + 4, { width: 256, align: 'center' });
+
+                rY += 20;
+                doc.rect(40, rY, 256, 195).stroke('#334155');
+                doc.rect(296, rY, 256, 195).stroke('#334155');
+                await renderImageBox(calibDoc.myFileUrl7, 40, rY, 256, 195);
+                await renderImageBox(calibDoc.myFileUrl8, 296, rY, 256, 195);
+
+                rY += 195;
+                doc.rect(40, rY, 256, 22).stroke('#334155');
+                doc.rect(296, rY, 256, 22).stroke('#334155');
+                doc.font('ThaiBold').fontSize(10).fillColor('#dc2626');
+                doc.text(safeText(`${calibDoc.myData12 || '-'} มม.`), 40, rY + 5, { width: 256, align: 'center' });
+                doc.text(safeText(`${calibDoc.myData13 || '-'} มม.`), 296, rY + 5, { width: 256, align: 'center' });
+
+                rY += 28;
+                doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
+                doc.text(safeText(`หมายเหตุ : ${calibDoc.myData14 || '-'}`), 40, rY, { width: 515 });
+            }
+
+            // หากมีการสอบเทียบระดับน้ำ ครั้งที่ 2 แนบต่ออีก 1 หน้าเพื่อไม่ให้ข้อมูลหาย
+            const hasRound2 = Boolean(calibDoc.myData8 || calibDoc.myData9 || calibDoc.myData10 || calibDoc.myFileUrl4 || calibDoc.myFileUrl5 || calibDoc.myFileUrl6);
+            if (showWl && hasRound2) {
+                doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
+                doc.font('ThaiBold').fontSize(12.5).fillColor('#0f172a');
+                doc.text(safeText(`1. สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดระดับน้ำ (ครั้งที่ 2) สถานี “${calibDoc.myData1 || stCode}”`), 40, 34, { width: 515, lineBreak: false });
+                doc.font('ThaiRegular').fontSize(9.5).fillColor('#1e293b');
+                doc.text(safeText(`วันที่บันทึกค่า: ${getThaiDate(calibDate)}  |  ครั้งที่ 2 เวลา ${getThaiTime(calibDate, 10)} น.  |  ผู้สอบเทียบ: ${calibratorDisplay}`), 40, 54, { width: 515, lineBreak: false });
+
+                let r2Y = 78;
+                doc.rect(40, r2Y, 171, 20).stroke('#334155');
+                doc.rect(211, r2Y, 171, 20).stroke('#334155');
+                doc.rect(382, r2Y, 171, 20).stroke('#334155');
+                doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
+                doc.text(safeText('รูปที่ 1 ค่าแผ่นวัดระดับน้ำ'), 40, r2Y + 4, { width: 171, align: 'center' });
+                doc.text(safeText('รูปที่ 2 ค่า RTU'), 211, r2Y + 4, { width: 171, align: 'center' });
+                doc.text(safeText('รูปที่ 3 Website'), 382, r2Y + 4, { width: 171, align: 'center' });
+
+                r2Y += 20;
+                doc.rect(40, r2Y, 171, 150).stroke('#334155');
+                doc.rect(211, r2Y, 171, 150).stroke('#334155');
+                doc.rect(382, r2Y, 171, 150).stroke('#334155');
+                await renderImageBox(calibDoc.myFileUrl4, 40, r2Y, 171, 150);
+                await renderImageBox(calibDoc.myFileUrl5, 211, r2Y, 171, 150);
+                await renderImageBox(calibDoc.myFileUrl6, 382, r2Y, 171, 150);
+
+                r2Y += 150;
+                doc.rect(40, r2Y, 171, 24).stroke('#334155');
+                doc.rect(211, r2Y, 171, 24).stroke('#334155');
+                doc.rect(382, r2Y, 171, 24).stroke('#334155');
+                doc.font('ThaiBold').fontSize(10).fillColor('#dc2626');
+                doc.text(safeText(`${calibDoc.myData8 || '-'} ม.รสม.`), 40, r2Y + 6, { width: 171, align: 'center' });
+                doc.text(safeText(`${calibDoc.myData9 || '-'} ม.รสม.`), 211, r2Y + 6, { width: 171, align: 'center' });
+                doc.text(safeText(`${calibDoc.myData10 || '-'} ม.รสม.`), 382, r2Y + 6, { width: 171, align: 'center' });
+            }
+        };
+
         for (let sIdx = 0; sIdx < stationBundle.length; sIdx++) {
             const bundle = stationBundle[sIdx];
-            const { item, stCode, stName, stBasin, itemPNum, equipDoc, torDoc, calibDoc, stMamBase, matrix } = bundle;
+            const { item, stCode, stName, stBasin, itemPNum, equipDoc, torDoc, calibDoc, stMamBase, matrix, inspectorName, inspectorRole, equipInspectorName, calibratorName } = bundle;
 
             // ------------------------------------------------------------------------
-            // หน้า 4 (ต่อสถานี): แบบฟอร์มบันทึกผลการตรวจสอบอุปกรณ์สนามและตรวจรับงานรายสถานี
+            // หน้า 5+ (ต่อสถานี): แบบฟอร์มบันทึกผลการตรวจสอบอุปกรณ์สนามและตรวจรับงานรายสถานี
             // ------------------------------------------------------------------------
             doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
             tocEntries.push({
@@ -724,28 +1034,40 @@ async function generateInspectionPDF(
             });
 
             // กรอบหัวกระดาษทางการ (แก้ปัญหาข้อความทับกัน 100%)
-            doc.rect(30, 24, 535, 46).fillAndStroke('#f8fafc', '#1e293b');
+            doc.rect(30, 24, 535, 44).fillAndStroke('#f8fafc', '#1e293b');
             doc.font('ThaiBold').fontSize(11.5).fillColor('#0f172a');
-            doc.text(safeText('แบบฟอร์มบันทึกผลการตรวจสอบอุปกรณ์สนามและตรวจรับงานรายสถานี (สำหรับคณะกรรมการ)'), 34, 30, { width: 527, align: 'center', lineBreak: false });
+            doc.text(safeText('แบบฟอร์มบันทึกผลการตรวจสอบอุปกรณ์สนามและตรวจรับงานรายสถานี (สำหรับคณะกรรมการ)'), 34, 29, { width: 527, align: 'center', lineBreak: false });
             doc.font('ThaiRegular').fontSize(8.5).fillColor('#334155');
-            doc.text(safeText(`โครงการบำรุงรักษาสถานีโทรมาตร กรมชลประทาน  |  งวดงาน: ${item.saya || `งวดที่${itemPNum}`}  |  วันที่ตรวจ: ${getThaiDate(item.timestamp || item.createdAt)}`), 34, 49, { width: 527, align: 'center', lineBreak: false });
+            doc.text(safeText(`โครงการบำรุงรักษาสถานีโทรมาตร กรมชลประทาน  |  งวดงาน: ${item.saya || `งวดที่${itemPNum}`}  |  วันที่ตรวจ: ${getThaiDate(item.timestamp || item.createdAt)}`), 34, 48, { width: 527, align: 'center', lineBreak: false });
 
-            // กล่องข้อมูลสถานี
-            let yPos = 75;
-            doc.rect(30, yPos, 535, 38).lineWidth(0.75).stroke('#94a3b8');
+            // กล่องข้อมูลสถานี + ชื่อจริง-นามสกุลจริงผู้ตรวจสอบ
+            let yPos = 73;
+            doc.rect(30, yPos, 535, 50).lineWidth(0.75).stroke('#94a3b8');
             const stFlags = matrix.sensorFlags || getStationSensorFlags(stCode);
             const stTypeShort = stFlags.type === 'NONE' ? 'สถานีพิเศษ' : stFlags.type;
             doc.font('ThaiBold').fontSize(9).fillColor('#0f172a');
-            doc.text(safeText(`รหัสสถานี: ${stCode} (${stTypeShort})`), 38, yPos + 5, { width: 155, lineBreak: false });
-            doc.text(safeText(`ชื่อสถานี: ${String(stName).substring(0, 30)}`), 195, yPos + 5, { width: 205, lineBreak: false });
-            doc.text(safeText(`กลุ่มลุ่มน้ำ: ${stBasin}`), 405, yPos + 5, { width: 155, lineBreak: false });
+            doc.text(safeText(`รหัสสถานี: ${stCode} (${stTypeShort})`), 38, yPos + 5, { width: 155, height: 13, ellipsis: true });
+            doc.text(safeText(`ชื่อสถานี: ${String(stName).substring(0, 32)}`), 195, yPos + 5, { width: 205, height: 13, ellipsis: true });
+            doc.text(safeText(`กลุ่มลุ่มน้ำ: ${stBasin}`), 405, yPos + 5, { width: 155, height: 13, ellipsis: true });
 
             doc.font('ThaiRegular').fontSize(8).fillColor('#334155');
-            const latLonStr = (item.lat && item.lon) ? `${item.lat}, ${item.lon}` : 'ไม่ระบุ';
-            doc.text(safeText(`พิกัด GPS: ${latLonStr}  |  สถานที่: ${String(item.geoAddress || '-').substring(0, 75)}`), 38, yPos + 21, { width: 520, lineBreak: false });
+            const fmtCoord = (v) => {
+                const n = Number(v);
+                return Number.isFinite(n) && String(v).trim() !== '' ? n.toFixed(6) : String(v || '').trim();
+            };
+            const latLonStr = (item.lat && item.lon) ? `${fmtCoord(item.lat)}, ${fmtCoord(item.lon)}` : 'ไม่ระบุ';
+            const addrText = String(item.geoAddress || '-').replace(/\s+/g, ' ').trim();
+            doc.text(safeText(`พิกัด GPS: ${latLonStr}  |  สถานที่: ${addrText}`), 38, yPos + 20, { width: 520, height: 12, ellipsis: true });
+
+            const inspectorDisplay = inspectorName
+                ? `${inspectorName}${inspectorRole ? ` (${inspectorRole})` : ''}`
+                : '-';
+            const calibPersonDisplay = calibratorName || inspectorName || '-';
+            doc.font('ThaiBold').fontSize(8).fillColor('#0369a1');
+            doc.text(safeText(`ผู้ตรวจสอบสถานี: ${inspectorDisplay}   |   ผู้สอบเทียบ: ${calibPersonDisplay}`), 38, yPos + 34, { width: 520, height: 12, ellipsis: true });
 
             // ส่วนที่ 1: ตารางผลการตรวจสอบสภาพสถานีและอุปกรณ์สนาม (ข้อหลักตามประเภทสถานี + อุปกรณ์จาก MAM แบ่งซ้าย-ขวา)
-            yPos = 119;
+            yPos = 128;
             doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
             doc.text(safeText('1. ผลการตรวจสอบสภาพสถานีและอุปกรณ์สนาม (ข้อมูลจากระบบตรวจอุปกรณ์สนาม)'), 30, yPos);
             yPos += 14;
@@ -930,142 +1252,39 @@ async function generateInspectionPDF(
 
             yPos += boxH + 14;
 
-            // ช่องลงนามคณะกรรมการตรวจรับพัสดุ
+            // ช่องลงนามคณะกรรมการตรวจรับพัสดุ (ใส่ชื่อจริง-นามสกุลจริงผู้ตรวจสอบอัตโนมัติในช่องที่ 3 หากมี)
             const sigW = 170;
             const sigPositions = [35, 212, 390];
-            const sigRoles = ['ประธานกรรมการตรวจรับพัสดุ', 'กรรมการตรวจรับพัสดุ', 'กรรมการหรือตัวแทนกรรมการ'];
+            const sigRoles = ['ประธานกรรมการตรวจรับพัสดุ', 'กรรมการตรวจรับพัสดุ', inspectorRole || 'กรรมการหรือตัวแทนกรรมการ'];
             sigPositions.forEach((sx, idx) => {
                 doc.font('ThaiRegular').fontSize(8).fillColor('#0f172a');
                 doc.text(safeText('ลงชื่อ ......................................................'), sx, yPos + 6, { width: sigW, align: 'center' });
-                doc.text(safeText('( ...................................................... )'), sx, yPos + 22, { width: sigW, align: 'center' });
+                const printedName = (idx === 2 && inspectorName)
+                    ? `( ${inspectorName} )`
+                    : '( ...................................................... )';
+                doc.font(idx === 2 && inspectorName ? 'ThaiBold' : 'ThaiRegular').fontSize(8).fillColor('#0f172a');
+                doc.text(safeText(printedName), sx, yPos + 22, { width: sigW, align: 'center' });
                 doc.font('ThaiBold').fontSize(8).text(safeText(sigRoles[idx]), sx, yPos + 37, { width: sigW, align: 'center' });
                 doc.font('ThaiRegular').fontSize(7.5).text(safeText('วันที่ ......... / ......................... / .............'), sx, yPos + 51, { width: sigW, align: 'center' });
             });
 
             // ------------------------------------------------------------------------
-            // หน้า 5 (ต่อสถานี): รายงานสอบเทียบระดับน้ำ + น้ำฝน (รวม 2 ส่วนในหน้าเดียวตามตัวอย่างหน้า 5)
+            // รายงานสอบเทียบระดับน้ำ + น้ำฝน (กรองตามประเภทสถานีและแสดงชื่อจริงผู้สอบเทียบ)
             // ------------------------------------------------------------------------
             if (calibDoc) {
-                doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
-                const calibDate = calibDoc.timestamp || calibDoc.createdAt || new Date();
-
-                // 1. สอบเทียบระดับน้ำ (ครึ่งบน)
-                doc.font('ThaiBold').fontSize(13).fillColor('#0f172a');
-                doc.text(safeText(`1. สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดระดับน้ำ สถานี “${calibDoc.myData1 || stCode}”`), 40, 32);
-                doc.font('ThaiRegular').fontSize(10.5).fillColor('#1e293b');
-                doc.text(safeText(`วันที่บันทึกค่า ${getThaiDate(calibDate)}`), 40, 52);
-                doc.font('ThaiBold').fontSize(10.5);
-                doc.text(safeText(`ครั้งที่ 1 เวลา ${getThaiTime(calibDate)} น.`), 40, 70);
-
-                let cY = 88;
-                doc.rect(40, cY, 171, 20).stroke('#334155');
-                doc.rect(211, cY, 171, 20).stroke('#334155');
-                doc.rect(382, cY, 171, 20).stroke('#334155');
-                doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
-                doc.text(safeText('รูปที่ 1 ค่าแผ่นวัดระดับน้ำ'), 40, cY + 4, { width: 171, align: 'center' });
-                doc.text(safeText('รูปที่ 2 ค่า RTU'), 211, cY + 4, { width: 171, align: 'center' });
-                doc.text(safeText('รูปที่ 3 Website'), 382, cY + 4, { width: 171, align: 'center' });
-
-                cY += 20;
-                doc.rect(40, cY, 171, 130).stroke('#334155');
-                doc.rect(211, cY, 171, 130).stroke('#334155');
-                doc.rect(382, cY, 171, 130).stroke('#334155');
-                await renderImageBox(calibDoc.myFileUrl, 40, cY, 171, 130);
-                await renderImageBox(calibDoc.myFileUrl2, 211, cY, 171, 130);
-                await renderImageBox(calibDoc.myFileUrl3, 382, cY, 171, 130);
-
-                cY += 130;
-                doc.rect(40, cY, 171, 22).stroke('#334155');
-                doc.rect(211, cY, 171, 22).stroke('#334155');
-                doc.rect(382, cY, 171, 22).stroke('#334155');
-                doc.font('ThaiBold').fontSize(10).fillColor('#dc2626');
-                doc.text(safeText(`${calibDoc.myData4 || '-'} ม.รสม.`), 40, cY + 5, { width: 171, align: 'center' });
-                doc.text(safeText(`${calibDoc.myData5 || '-'} ม.รสม.`), 211, cY + 5, { width: 171, align: 'center' });
-                doc.text(safeText(`${calibDoc.myData6 || '-'} ม.รสม.`), 382, cY + 5, { width: 171, align: 'center' });
-
-                cY += 28;
-                doc.font('ThaiBold').fontSize(10.5).fillColor('#0f172a');
-                doc.text(safeText(`หมายเหตุ : ${calibDoc.myData7 || '-'}`), 40, cY, { width: 515 });
-
-                // 2. สอบเทียบค่าน้ำฝน (ครึ่งล่างในหน้าเดียวกัน)
-                let rY = 340;
-                doc.font('ThaiBold').fontSize(13).fillColor('#0f172a');
-                doc.text(safeText(`2. สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดค่าน้ำฝน สถานี “${calibDoc.myData1 || stCode}”`), 40, rY);
-                doc.font('ThaiRegular').fontSize(10.5).fillColor('#1e293b');
-                doc.text(safeText(`วันที่บันทึกค่า ${getThaiDate(calibDate)}`), 40, rY + 20);
-                doc.text(safeText(`ครั้งที่ 1 เวลา ${getThaiTime(calibDate)} น.`), 40, rY + 37);
-                doc.text(safeText(`จำนวนเคาะจากกระบอกน้ำฝน ${calibDoc.myData11 || '-'} ครั้ง`), 40, rY + 54);
-
-                rY += 76;
-                doc.rect(40, rY, 256, 20).stroke('#334155');
-                doc.rect(296, rY, 256, 20).stroke('#334155');
-                doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
-                doc.text(safeText('รูปที่ 1 ค่า RTU'), 40, rY + 4, { width: 256, align: 'center' });
-                doc.text(safeText('รูปที่ 2 ค่า Website'), 296, rY + 4, { width: 256, align: 'center' });
-
-                rY += 20;
-                doc.rect(40, rY, 256, 195).stroke('#334155');
-                doc.rect(296, rY, 256, 195).stroke('#334155');
-                await renderImageBox(calibDoc.myFileUrl7, 40, rY, 256, 195);
-                await renderImageBox(calibDoc.myFileUrl8, 296, rY, 256, 195);
-
-                rY += 195;
-                doc.rect(40, rY, 256, 22).stroke('#334155');
-                doc.rect(296, rY, 256, 22).stroke('#334155');
-                doc.font('ThaiBold').fontSize(10).fillColor('#dc2626');
-                doc.text(safeText(`${calibDoc.myData12 || '-'} มม.`), 40, rY + 5, { width: 256, align: 'center' });
-                doc.text(safeText(`${calibDoc.myData13 || '-'} มม.`), 296, rY + 5, { width: 256, align: 'center' });
-
-                rY += 28;
-                doc.font('ThaiBold').fontSize(10.5).fillColor('#0f172a');
-                doc.text(safeText(`หมายเหตุ : ${calibDoc.myData14 || '-'}`), 40, rY, { width: 515 });
-
-                // หากมีการสอบเทียบระดับน้ำ ครั้งที่ 2 แนบต่ออีก 1 หน้าเพื่อไม่ให้ข้อมูลหาย
-                const hasRound2 = Boolean(calibDoc.myData8 || calibDoc.myData9 || calibDoc.myData10 || calibDoc.myFileUrl4 || calibDoc.myFileUrl5 || calibDoc.myFileUrl6);
-                if (hasRound2) {
-                    doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
-                    doc.font('ThaiBold').fontSize(13).fillColor('#0f172a');
-                    doc.text(safeText(`1. สอบเทียบเซ็นเซอร์อุปกรณ์ตรวจวัดระดับน้ำ (ครั้งที่ 2) สถานี “${calibDoc.myData1 || stCode}”`), 40, 36);
-                    doc.font('ThaiRegular').fontSize(10.5).fillColor('#1e293b');
-                    doc.text(safeText(`วันที่บันทึกค่า ${getThaiDate(calibDate)}  |  ครั้งที่ 2 เวลา ${getThaiTime(calibDate, 10)} น.`), 40, 58);
-
-                    let r2Y = 82;
-                    doc.rect(40, r2Y, 171, 20).stroke('#334155');
-                    doc.rect(211, r2Y, 171, 20).stroke('#334155');
-                    doc.rect(382, r2Y, 171, 20).stroke('#334155');
-                    doc.font('ThaiBold').fontSize(10).fillColor('#0f172a');
-                    doc.text(safeText('รูปที่ 1 ค่าแผ่นวัดระดับน้ำ'), 40, r2Y + 4, { width: 171, align: 'center' });
-                    doc.text(safeText('รูปที่ 2 ค่า RTU'), 211, r2Y + 4, { width: 171, align: 'center' });
-                    doc.text(safeText('รูปที่ 3 Website'), 382, r2Y + 4, { width: 171, align: 'center' });
-
-                    r2Y += 20;
-                    doc.rect(40, r2Y, 171, 150).stroke('#334155');
-                    doc.rect(211, r2Y, 171, 150).stroke('#334155');
-                    doc.rect(382, r2Y, 171, 150).stroke('#334155');
-                    await renderImageBox(calibDoc.myFileUrl4, 40, r2Y, 171, 150);
-                    await renderImageBox(calibDoc.myFileUrl5, 211, r2Y, 171, 150);
-                    await renderImageBox(calibDoc.myFileUrl6, 382, r2Y, 171, 150);
-
-                    r2Y += 150;
-                    doc.rect(40, r2Y, 171, 24).stroke('#334155');
-                    doc.rect(211, r2Y, 171, 24).stroke('#334155');
-                    doc.rect(382, r2Y, 171, 24).stroke('#334155');
-                    doc.font('ThaiBold').fontSize(10).fillColor('#dc2626');
-                    doc.text(safeText(`${calibDoc.myData8 || '-'} ม.รสม.`), 40, r2Y + 6, { width: 171, align: 'center' });
-                    doc.text(safeText(`${calibDoc.myData9 || '-'} ม.รสม.`), 211, r2Y + 6, { width: 171, align: 'center' });
-                    doc.text(safeText(`${calibDoc.myData10 || '-'} ม.รสม.`), 382, r2Y + 6, { width: 171, align: 'center' });
-                }
+                await renderCalibrationPages(calibDoc, stCode, stFlags, inspectorName);
             }
 
             // ------------------------------------------------------------------------
-            // หน้า 6 (ต่อสถานี): ตารางประวัติครุภัณฑ์ประจำสถานี (แนวตั้ง A4 รายงวด + คอลัมน์สถานะ)
+            // ตารางประวัติครุภัณฑ์ประจำสถานี (แนวตั้ง A4 รายงวด + คอลัมน์สถานะ + ชื่อผู้ตรวจสอบ)
             // ------------------------------------------------------------------------
             doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
 
             doc.font('ThaiBold').fontSize(10.5).fillColor('#0f172a');
             doc.text(safeText('ตารางประวัติครุภัณฑ์และผลการตรวจสอบอุปกรณ์ประจำสถานี (ฐานข้อมูล MAM)'), 30, 18, { width: 535, align: 'center', lineBreak: false });
-            doc.font('ThaiRegular').fontSize(8.5).fillColor('#334155');
-            doc.text(safeText(`สถานี ${stCode} (${String(stName).substring(0, 38)})  |  ลุ่มน้ำ: ${stBasin}  |  ปีงบประมาณ: ${contractYear || item.contractYear || '-'}  |  งวดที่ ${itemPNum}`), 30, 34, { width: 535, align: 'center', lineBreak: false });
+            doc.font('ThaiRegular').fontSize(8.2).fillColor('#334155');
+            const eqInspSuffix = equipInspectorName ? `  |  ผู้ตรวจ: ${equipInspectorName}` : '';
+            doc.text(safeText(`สถานี ${stCode} (${String(stName).substring(0, 32)})  |  ลุ่มน้ำ: ${stBasin}  |  ปีงบ: ${contractYear || item.contractYear || '-'}  |  งวด ${itemPNum}${eqInspSuffix}`), 30, 34, { width: 535, align: 'center', lineBreak: false });
 
             const hStartX = 30;
             const hWidths = [26, 134, 72, 78, 85, 58, 82]; // รวม 535pt
@@ -1262,6 +1481,29 @@ async function generateInspectionPDF(
                     }
                     misY += capH + mpH + 18;
                 }
+            }
+        }
+
+        // แนบรายงานสอบเทียบเพิ่มเติมสำหรับสถานีที่มีข้อมูลสอบเทียบในระบบแต่ยังไม่มีผลตรวจสถานีในงวดเดียวกัน
+        const standaloneCalibs = calibrations.filter(c => !(c && c._id && matchedCalibIds.has(String(c._id))));
+        if (standaloneCalibs.length > 0) {
+            tocEntries.push({
+                level: 1,
+                title: 'ส่วนที่ 3 รายงานผลการสอบเทียบอุปกรณ์เพิ่มเติม',
+                pageIndex: null
+            });
+            for (let cIdx = 0; cIdx < standaloneCalibs.length; cIdx++) {
+                const cDoc = standaloneCalibs[cIdx];
+                const cCode = cDoc.myData1 || '-';
+                const cName = lookupStationName(cCode, cDoc.myData0 || basin) || cDoc.myData2 || cCode;
+                const cFlags = getStationSensorFlags(cCode);
+                const beforePageCount = doc.bufferedPageRange().count;
+                await renderCalibrationPages(cDoc, cCode, cFlags, cDoc.inspector_name || '');
+                tocEntries.push({
+                    level: 2,
+                    title: `3.${cIdx + 1} สอบเทียบสถานี ${cCode} — ${cName}`,
+                    pageIndex: beforePageCount
+                });
             }
         }
 

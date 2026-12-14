@@ -501,6 +501,7 @@
                             </h3>
                             <p class="text-xs font-bold text-slate-400 mt-1">
                                 <i class="ph-bold ph-clock"></i> บันทึกเมื่อ: ${dateStr}
+                                ${item.inspector_name ? `<span class="ml-2 text-emerald-700"><i class="ph-fill ph-user-circle"></i> ผู้สอบเทียบ: ${safeEscape(item.inspector_name)}</span>` : ''}
                             </p>
                         </div>
                     </div>

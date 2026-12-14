@@ -151,6 +151,45 @@ if (typeof window !== 'undefined') {
         }
     };
 
+    // แนบ Authorization Bearer Token และชื่อจริงผู้ตรวจสอบ (fullName) อัตโนมัติในทุกคำขอไปที่ /api/
+    if (typeof window.fetch === 'function' && !window.__ridAuthFetchWrapped) {
+        window.__ridAuthFetchWrapped = true;
+        const origFetch = window.fetch.bind(window);
+        window.fetch = function (input, init) {
+            try {
+                const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+                const isAppApi = urlStr.startsWith('/api/') ||
+                    urlStr.includes('/api/inspection') ||
+                    urlStr.includes('/api/calibration') ||
+                    urlStr.includes('/api/mam/') ||
+                    urlStr.includes('/api/report/') ||
+                    urlStr.includes('/api/admin/') ||
+                    urlStr.includes('/api/me');
+                if (isAppApi) {
+                    const session = window.getCurrentAuthUser();
+                    if (session && session.authenticated) {
+                        const nextInit = init ? { ...init } : {};
+                        const headers = new Headers(nextInit.headers || (typeof input !== 'string' && input && input.headers ? input.headers : undefined));
+                        if (session.token && !headers.has('Authorization')) {
+                            headers.set('Authorization', `Bearer ${session.token}`);
+                        }
+                        if (session.fullName && !headers.has('X-Inspector-Name')) {
+                            headers.set('X-Inspector-Name', encodeURIComponent(String(session.fullName).trim()));
+                        }
+                        if (session.username && !headers.has('X-Inspector-User')) {
+                            headers.set('X-Inspector-User', encodeURIComponent(String(session.username).trim()));
+                        }
+                        nextInit.headers = headers;
+                        return origFetch(input, nextInit);
+                    }
+                }
+            } catch (e) {
+                // fallback to original fetch
+            }
+            return origFetch(input, init);
+        };
+    }
+
     const user = window.getCurrentAuthUser();
     if (!user || !user.authenticated) return;
     if (user.role === 'แอดมิน') return;

@@ -287,7 +287,7 @@
             if (val === false) return true;
             if (val === true || val === null || val === undefined) return false;
             const v = String(val).trim().toLowerCase();
-            return v === 'false' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
+            return v === 'false' || v === 'o' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
         };
 
         // ประเมินเมทริกซ์ 17 ช่อง (ตรงกับหน้า 3 ของ PDF และแยกตามประเภทสถานี WL / WL,R / R / สถานีพิเศษ)
@@ -534,6 +534,7 @@
                     const stCode = item.id_name || '-';
                     const bName = item.code || item.basin || '-';
                     const stName = lookupStationName(stCode, bName) || item.name_id || stCode;
+                    const inspTooltip = item.inspector_name ? `${stName} (ผู้ตรวจ: ${item.inspector_name})` : stName;
 
                     const cellsHtml = mx.columns.map(cellVal => {
                         if (cellVal === null) {
@@ -547,7 +548,7 @@
                     rowsHtml += `
                     <tr class="hover:bg-cyan-50/40">
                         <td class="p-2 border border-slate-300 font-bold text-slate-500">${idx + 1}</td>
-                        <td class="p-2 border border-slate-300 font-extrabold text-slate-800 whitespace-nowrap" title="${safeEscape(stName)}">${safeEscape(stCode)}</td>
+                        <td class="p-2 border border-slate-300 font-extrabold text-slate-800 whitespace-nowrap" title="${safeEscape(inspTooltip)}">${safeEscape(stCode)}</td>
                         ${cellsHtml}
                     </tr>`;
                 });
