@@ -86,3 +86,763 @@ function escapeHtml(unsafe) {
         }
     });
 })();
+
+// =========================================================================
+// ระบบช่องเลือกรหัสสถานีแบบพิมพ์ค้นหาได้ (Searchable Station Combobox)
+// รองรับการพิมพ์ค้นหาทั้งรหัสสถานี (เช่น 20 -> TM.200, TM.201, TM.203) และชื่อสถานี
+// โดยกรองรายการตามกลุ่มลุ่มน้ำที่เลือกอยู่ในแต่ละหน้าอัตโนมัติ
+// =========================================================================
+(function setupSearchableStationCombobox() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const STATION_SELECT_IDS = ['stationSelect', 'filterStation', 'myData1', 'id_name'];
+    const BASIN_SELECT_IDS = ['basinSelect', 'filterBasin', 'myData0', 'code'];
+    const nativeValueDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    const nativeDisabledDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'disabled');
+
+    function injectStylesOnce() {
+        if (document.getElementById('searchable-station-style')) return;
+        const style = document.createElement('style');
+        style.id = 'searchable-station-style';
+        style.textContent = `
+            .ss-wrap { position: relative; width: 100%; }
+            .ss-native-hidden {
+                position: absolute !important;
+                width: 1px !important;
+                height: 1px !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                border: 0 !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+                overflow: hidden !important;
+                clip: rect(0 0 0 0) !important;
+            }
+            .ss-input {
+                padding-right: 4rem !important;
+                text-overflow: ellipsis;
+            }
+            .ss-input:disabled {
+                opacity: 0.6;
+                cursor: not-allowed;
+                background-color: #f1f5f9 !important;
+            }
+            .ss-actions {
+                position: absolute;
+                right: 0.45rem;
+                top: 50%;
+                transform: translateY(-50%);
+                display: flex;
+                align-items: center;
+                gap: 0.15rem;
+                z-index: 2;
+            }
+            .ss-icon-btn {
+                width: 26px;
+                height: 26px;
+                border: none;
+                background: transparent;
+                color: #64748b;
+                border-radius: 0.5rem;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                padding: 0;
+                transition: background-color 0.15s ease, color 0.15s ease;
+            }
+            .ss-icon-btn:hover { background-color: #e2e8f0; color: #0f172a; }
+            .ss-icon-btn:disabled { opacity: 0.35; cursor: not-allowed; pointer-events: none; }
+            .ss-icon-btn.ss-hidden { display: none; }
+            .ss-dropdown {
+                position: fixed;
+                z-index: 99999;
+                background: #ffffff;
+                border: 2px solid #cbd5e1;
+                border-radius: 0.9rem;
+                box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18);
+                max-height: 295px;
+                overflow-y: auto;
+                display: none;
+                font-family: 'Prompt', -apple-system, BlinkMacSystemFont, sans-serif;
+            }
+            .ss-dropdown.ss-open { display: block; }
+            .ss-status-bar {
+                position: sticky;
+                top: 0;
+                z-index: 1;
+                background: #f8fafc;
+                border-bottom: 1px solid #e2e8f0;
+                padding: 0.4rem 0.75rem;
+                font-size: 11px;
+                font-weight: 700;
+                color: #64748b;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+            }
+            .ss-option {
+                padding: 0.55rem 0.75rem;
+                cursor: pointer;
+                border-bottom: 1px solid #f1f5f9;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 0.5rem;
+                transition: background-color 0.1s ease;
+            }
+            .ss-option:last-child { border-bottom: none; }
+            .ss-option:hover, .ss-option.ss-active { background-color: #e0f2fe; }
+            .ss-option.ss-selected { background-color: #eff6ff; }
+            .ss-option.ss-selected .ss-code { color: #0284c7; }
+            .ss-option-main { min-width: 0; flex: 1; }
+            .ss-code {
+                font-size: 13px;
+                font-weight: 700;
+                color: #0f172a;
+                line-height: 1.3;
+                word-break: break-word;
+            }
+            .ss-name {
+                font-size: 11px;
+                font-weight: 500;
+                color: #64748b;
+                line-height: 1.3;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .ss-check {
+                color: #0284c7;
+                font-size: 13px;
+                font-weight: 900;
+                flex-shrink: 0;
+            }
+            .ss-hl {
+                background-color: #fef08a;
+                color: #0f172a;
+                border-radius: 3px;
+                padding: 0 2px;
+            }
+            .ss-empty {
+                padding: 1rem 0.85rem;
+                text-align: center;
+                font-size: 12px;
+                font-weight: 600;
+                color: #94a3b8;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    function findLinkedBasinSelect(selectEl) {
+        const explicitId = selectEl.getAttribute('data-basin-select');
+        if (explicitId) {
+            const el = document.getElementById(explicitId);
+            if (el) return el;
+        }
+        for (const id of BASIN_SELECT_IDS) {
+            const el = document.getElementById(id);
+            if (el && el !== selectEl) return el;
+        }
+        return null;
+    }
+
+    function lookupStationNameHelper(code, basinName) {
+        if (!code || typeof stationsData === 'undefined') return '';
+        const clean = String(code).trim();
+        if (basinName && basinName !== 'all' && stationsData[basinName] && stationsData[basinName][clean]) {
+            return String(stationsData[basinName][clean]).trim();
+        }
+        for (const bKey of Object.keys(stationsData)) {
+            if (stationsData[bKey] && stationsData[bKey][clean]) {
+                return String(stationsData[bKey][clean]).trim();
+            }
+        }
+        return '';
+    }
+
+    function highlightText(text, rawQuery) {
+        const safe = escapeHtml(text || '');
+        const q = (rawQuery || '').trim();
+        if (!q) return safe;
+        const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        try {
+            const re = new RegExp(`(${escapedQ})`, 'ig');
+            return safe.replace(re, '<mark class="ss-hl">$1</mark>');
+        } catch (e) {
+            return safe;
+        }
+    }
+
+    function enhanceStationSelect(selectEl) {
+        if (!selectEl || selectEl.dataset.ssEnhanced === '1') return;
+        selectEl.dataset.ssEnhanced = '1';
+        injectStylesOnce();
+
+        const basinEl = findLinkedBasinSelect(selectEl);
+        const origClass = (selectEl.getAttribute('class') || 'w-full p-3 text-sm rounded-xl puffy-input').trim();
+        const isInitiallyRequired = selectEl.hasAttribute('required');
+
+        const wrap = document.createElement('div');
+        wrap.className = 'ss-wrap';
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        input.className = `${origClass} ss-input`;
+        input.setAttribute('role', 'combobox');
+        input.setAttribute('aria-autocomplete', 'list');
+        input.setAttribute('aria-expanded', 'false');
+        input.dataset.ssFor = selectEl.id || '';
+
+        if (isInitiallyRequired) {
+            selectEl.removeAttribute('required');
+            input.required = true;
+        }
+
+        const actions = document.createElement('div');
+        actions.className = 'ss-actions';
+
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'ss-icon-btn ss-hidden';
+        clearBtn.title = 'ล้างคำค้นหา';
+        clearBtn.setAttribute('aria-label', 'ล้างคำค้นหา');
+        clearBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'ss-icon-btn';
+        toggleBtn.title = 'แสดงรายการสถานี';
+        toggleBtn.setAttribute('aria-label', 'แสดงรายการสถานี');
+        toggleBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+
+        actions.appendChild(clearBtn);
+        actions.appendChild(toggleBtn);
+
+        const dropdown = document.createElement('div');
+        dropdown.className = 'ss-dropdown';
+        dropdown.setAttribute('role', 'listbox');
+        document.body.appendChild(dropdown);
+
+        selectEl.parentNode.insertBefore(wrap, selectEl);
+        wrap.appendChild(input);
+        wrap.appendChild(actions);
+        wrap.appendChild(selectEl);
+
+        selectEl.classList.add('ss-native-hidden');
+        selectEl.tabIndex = -1;
+        selectEl.setAttribute('aria-hidden', 'true');
+
+        let optionsCache = [];
+        let filteredCache = [];
+        let isOpen = false;
+        let isUserTyping = false;
+        let activeIdx = -1;
+        let hasAllOption = false;
+        let suppressBlur = false;
+        let emptyPlaceholderText = 'พิมพ์ค้นหารหัสสถานี เช่น 20 หรือคลิกเลือก...';
+        let syncScheduled = false;
+
+        function getNativeValue() {
+            return nativeValueDesc ? nativeValueDesc.get.call(selectEl) : selectEl.value;
+        }
+
+        function setNativeValue(val) {
+            if (nativeValueDesc && nativeValueDesc.set) {
+                nativeValueDesc.set.call(selectEl, val);
+            } else {
+                selectEl.value = val;
+            }
+        }
+
+        function getNativeDisabled() {
+            return nativeDisabledDesc ? nativeDisabledDesc.get.call(selectEl) : selectEl.disabled;
+        }
+
+        function rebuildOptionsCache() {
+            const currentBasin = basinEl ? String(basinEl.value || '').trim() : '';
+            const opts = Array.from(selectEl.options || []);
+            optionsCache = [];
+            hasAllOption = false;
+            emptyPlaceholderText = 'พิมพ์ค้นหารหัสสถานี เช่น 20 หรือคลิกเลือก...';
+
+            opts.forEach(opt => {
+                const val = String(opt.value || '');
+                const rawText = String(opt.textContent || '').trim();
+
+                if (val === '' && opt.disabled) {
+                    return;
+                }
+                if (val === 'all') {
+                    hasAllOption = true;
+                    emptyPlaceholderText = `${rawText || '-- ทุกสถานี --'} (พิมพ์ค้นหา เช่น 20)`;
+                    optionsCache.push({
+                        value: 'all',
+                        code: rawText || '-- ทุกสถานี --',
+                        name: '',
+                        displayLabel: '',
+                        isAll: true,
+                        codeLower: (rawText || 'all').toLowerCase(),
+                        codeNorm: 'all',
+                        nameLower: '',
+                        textLower: (rawText || '').toLowerCase(),
+                        allNorm: (rawText || '').toLowerCase().replace(/[\s.\-_]/g, '')
+                    });
+                    return;
+                }
+                if (val === '') {
+                    emptyPlaceholderText = 'พิมพ์ค้นหารหัสสถานี เช่น 20 หรือคลิกเลือก...';
+                    return;
+                }
+
+                let codePart = val;
+                let namePart = '';
+                const dashIdx = rawText.indexOf(' - ');
+                if (dashIdx > -1) {
+                    codePart = rawText.slice(0, dashIdx).trim();
+                    namePart = rawText.slice(dashIdx + 3).trim();
+                } else {
+                    const lookedUp = lookupStationNameHelper(val, currentBasin);
+                    if (lookedUp && lookedUp !== val) {
+                        namePart = lookedUp;
+                    }
+                }
+
+                const displayLabel = namePart && namePart !== codePart
+                    ? `${codePart} - ${namePart}`
+                    : (rawText || val);
+
+                optionsCache.push({
+                    value: val,
+                    code: codePart || val,
+                    name: namePart,
+                    displayLabel: displayLabel,
+                    isAll: false,
+                    codeLower: val.toLowerCase(),
+                    codeNorm: val.toLowerCase().replace(/[\s.\-_]/g, ''),
+                    nameLower: namePart.toLowerCase(),
+                    textLower: rawText.toLowerCase(),
+                    allNorm: `${val} ${rawText} ${namePart}`.toLowerCase().replace(/[\s.\-_]/g, '')
+                });
+            });
+        }
+
+        function updateDisabledState() {
+            const isDisabled = Boolean(getNativeDisabled());
+            input.disabled = isDisabled;
+            clearBtn.disabled = isDisabled;
+            toggleBtn.disabled = isDisabled;
+            if (isDisabled) {
+                input.value = '';
+                input.placeholder = '-- กรุณาเลือกกลุ่มลุ่มน้ำก่อน --';
+                closeDropdown();
+            } else {
+                input.placeholder = emptyPlaceholderText;
+            }
+            updateClearButtonVisibility();
+        }
+
+        function updateClearButtonVisibility() {
+            const show = !input.disabled && input.value.trim() !== '';
+            clearBtn.classList.toggle('ss-hidden', !show);
+        }
+
+        function syncInputFromSelect(force = false) {
+            if (isUserTyping && !force && document.activeElement === input) {
+                updateClearButtonVisibility();
+                return;
+            }
+            const curVal = getNativeValue();
+            if (getNativeDisabled()) {
+                input.value = '';
+                updateClearButtonVisibility();
+                return;
+            }
+            if (!curVal || curVal === 'all') {
+                input.value = '';
+                input.placeholder = emptyPlaceholderText;
+            } else {
+                const found = optionsCache.find(o => o.value === curVal);
+                input.value = found ? found.displayLabel : curVal;
+            }
+            updateClearButtonVisibility();
+        }
+
+        function filterOptions(queryStr) {
+            const q = String(queryStr || '').trim().toLowerCase();
+            const qNorm = q.replace(/[\s.\-_]/g, '');
+            if (!q) {
+                return optionsCache.slice();
+            }
+            const scored = [];
+            for (let i = 0; i < optionsCache.length; i++) {
+                const o = optionsCache[i];
+                if (o.isAll) {
+                    if (o.textLower.includes(q) || q === 'all') {
+                        scored.push({ item: o, score: 5, idx: i });
+                    }
+                    continue;
+                }
+                let score = -1;
+                if (o.codeLower === q || (qNorm && o.codeNorm === qNorm)) score = 0;
+                else if (o.codeLower.startsWith(q) || (qNorm && o.codeNorm.startsWith(qNorm))) score = 1;
+                else if (o.codeLower.includes(q)) score = 2;
+                else if (qNorm && o.codeNorm.includes(qNorm)) score = 3;
+                else if (o.nameLower.includes(q) || o.textLower.includes(q) || (qNorm && o.allNorm.includes(qNorm))) score = 4;
+
+                if (score >= 0) {
+                    scored.push({ item: o, score, idx: i });
+                }
+            }
+            scored.sort((a, b) => (a.score - b.score) || (a.idx - b.idx));
+            return scored.map(s => s.item);
+        }
+
+        function positionDropdown() {
+            if (!isOpen) return;
+            const rect = input.getBoundingClientRect();
+            const vw = window.innerWidth || document.documentElement.clientWidth;
+            const vh = window.innerHeight || document.documentElement.clientHeight;
+            const dropW = Math.min(Math.max(rect.width, 240), vw - 16);
+            let left = rect.left;
+            if (left + dropW > vw - 8) left = Math.max(8, vw - dropW - 8);
+
+            const spaceBelow = vh - rect.bottom - 10;
+            const spaceAbove = rect.top - 10;
+            const maxH = Math.min(295, Math.max(150, Math.max(spaceBelow, spaceAbove)));
+            dropdown.style.width = `${dropW}px`;
+            dropdown.style.left = `${left}px`;
+            dropdown.style.maxHeight = `${maxH}px`;
+
+            if (spaceBelow < 180 && spaceAbove > spaceBelow) {
+                dropdown.style.top = 'auto';
+                dropdown.style.bottom = `${vh - rect.top + 6}px`;
+            } else {
+                dropdown.style.bottom = 'auto';
+                dropdown.style.top = `${rect.bottom + 6}px`;
+            }
+        }
+
+        function renderDropdown(queryStr) {
+            const curVal = getNativeValue();
+            const q = String(queryStr || '').trim();
+            filteredCache = filterOptions(q);
+            const totalStations = optionsCache.filter(o => !o.isAll).length;
+            const matchedStations = filteredCache.filter(o => !o.isAll).length;
+
+            const currentBasin = basinEl ? String(basinEl.value || '').trim() : '';
+            const basinTag = (currentBasin && currentBasin !== 'all') ? `ลุ่มน้ำ${currentBasin}` : 'ทุกลุ่มน้ำ';
+
+            const statusHtml = q
+                ? `<div class="ss-status-bar"><span>พบ ${matchedStations} สถานี (${escapeHtml(basinTag)})</span><span>ทั้งหมด ${totalStations}</span></div>`
+                : `<div class="ss-status-bar"><span>พิมพ์รหัส/ชื่อสถานีเพื่อค้นหา (${escapeHtml(basinTag)})</span><span>${totalStations} สถานี</span></div>`;
+
+            if (filteredCache.length === 0) {
+                dropdown.innerHTML = `${statusHtml}<div class="ss-empty">ไม่พบสถานีที่ตรงกับ "${escapeHtml(q)}" ใน${escapeHtml(basinTag)}</div>`;
+                activeIdx = -1;
+                return;
+            }
+
+            if (activeIdx >= filteredCache.length) activeIdx = 0;
+
+            const itemsHtml = filteredCache.map((o, idx) => {
+                const isSelected = o.value === curVal;
+                const isActive = idx === activeIdx;
+                const cls = `ss-option${isSelected ? ' ss-selected' : ''}${isActive ? ' ss-active' : ''}`;
+                const codeHtml = highlightText(o.code, q);
+                const nameHtml = o.name ? `<div class="ss-name">${highlightText(o.name, q)}</div>` : '';
+                const checkHtml = isSelected ? '<span class="ss-check">✓</span>' : '';
+                return `<div class="${cls}" role="option" data-ss-idx="${idx}" aria-selected="${isSelected ? 'true' : 'false'}">
+                    <div class="ss-option-main">
+                        <div class="ss-code">${codeHtml}</div>
+                        ${nameHtml}
+                    </div>
+                    ${checkHtml}
+                </div>`;
+            }).join('');
+
+            dropdown.innerHTML = statusHtml + itemsHtml;
+        }
+
+        function openDropdown(showAll = false) {
+            if (getNativeDisabled()) return;
+            rebuildOptionsCache();
+            isOpen = true;
+            input.setAttribute('aria-expanded', 'true');
+            activeIdx = -1;
+            renderDropdown(showAll ? '' : input.value);
+            dropdown.classList.add('ss-open');
+            positionDropdown();
+        }
+
+        function closeDropdown() {
+            if (!isOpen) return;
+            isOpen = false;
+            activeIdx = -1;
+            input.setAttribute('aria-expanded', 'false');
+            dropdown.classList.remove('ss-open');
+        }
+
+        function selectOption(optObj) {
+            if (!optObj) return;
+            isUserTyping = false;
+            const prevVal = getNativeValue();
+            setNativeValue(optObj.value);
+            input.value = optObj.isAll ? '' : optObj.displayLabel;
+            input.placeholder = emptyPlaceholderText;
+            updateClearButtonVisibility();
+            closeDropdown();
+            if (prevVal !== optObj.value) {
+                selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+
+        function scheduleSync() {
+            if (syncScheduled) return;
+            syncScheduled = true;
+            Promise.resolve().then(() => {
+                syncScheduled = false;
+                rebuildOptionsCache();
+                updateDisabledState();
+                syncInputFromSelect(false);
+                if (isOpen) {
+                    renderDropdown(isUserTyping ? input.value : '');
+                    positionDropdown();
+                }
+            });
+        }
+
+        // Hook select.value & select.disabled so programmatic updates stay 100% in sync
+        if (nativeValueDesc && nativeValueDesc.configurable) {
+            Object.defineProperty(selectEl, 'value', {
+                configurable: true,
+                get() {
+                    return nativeValueDesc.get.call(this);
+                },
+                set(v) {
+                    nativeValueDesc.set.call(this, v);
+                    scheduleSync();
+                }
+            });
+        }
+
+        if (nativeDisabledDesc && nativeDisabledDesc.configurable) {
+            Object.defineProperty(selectEl, 'disabled', {
+                configurable: true,
+                get() {
+                    return nativeDisabledDesc.get.call(this);
+                },
+                set(v) {
+                    nativeDisabledDesc.set.call(this, Boolean(v));
+                    updateDisabledState();
+                }
+            });
+        }
+
+        // Input & button events
+        input.addEventListener('focus', () => {
+            if (getNativeDisabled()) return;
+            isUserTyping = false;
+            openDropdown(true);
+            if (input.value) {
+                setTimeout(() => {
+                    try { input.select(); } catch (e) {}
+                }, 0);
+            }
+        });
+
+        input.addEventListener('click', () => {
+            if (getNativeDisabled()) return;
+            if (!isOpen) {
+                openDropdown(!isUserTyping);
+            }
+        });
+
+        input.addEventListener('input', () => {
+            isUserTyping = true;
+            updateClearButtonVisibility();
+            if (!isOpen) {
+                isOpen = true;
+                input.setAttribute('aria-expanded', 'true');
+                dropdown.classList.add('ss-open');
+            }
+            activeIdx = 0;
+            renderDropdown(input.value);
+            positionDropdown();
+        });
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (!isOpen) {
+                    openDropdown(!isUserTyping);
+                } else if (filteredCache.length > 0) {
+                    activeIdx = (activeIdx + 1) % filteredCache.length;
+                    renderDropdown(isUserTyping ? input.value : '');
+                    const actEl = dropdown.querySelector('.ss-active');
+                    if (actEl) actEl.scrollIntoView({ block: 'nearest' });
+                }
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (isOpen && filteredCache.length > 0) {
+                    activeIdx = (activeIdx - 1 + filteredCache.length) % filteredCache.length;
+                    renderDropdown(isUserTyping ? input.value : '');
+                    const actEl = dropdown.querySelector('.ss-active');
+                    if (actEl) actEl.scrollIntoView({ block: 'nearest' });
+                }
+            } else if (e.key === 'Enter') {
+                if (isOpen && filteredCache.length > 0) {
+                    e.preventDefault();
+                    const pick = filteredCache[activeIdx >= 0 ? activeIdx : 0];
+                    selectOption(pick);
+                }
+            } else if (e.key === 'Escape') {
+                isUserTyping = false;
+                closeDropdown();
+                syncInputFromSelect(true);
+            }
+        });
+
+        input.addEventListener('blur', () => {
+            setTimeout(() => {
+                if (suppressBlur) {
+                    suppressBlur = false;
+                    return;
+                }
+                if (document.activeElement === input) return;
+                if (isUserTyping && input.value.trim() === '' && hasAllOption) {
+                    const allOpt = optionsCache.find(o => o.isAll);
+                    if (allOpt) {
+                        selectOption(allOpt);
+                        return;
+                    }
+                }
+                isUserTyping = false;
+                closeDropdown();
+                syncInputFromSelect(true);
+            }, 150);
+        });
+
+        clearBtn.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+        });
+        clearBtn.addEventListener('click', () => {
+            if (getNativeDisabled()) return;
+            input.value = '';
+            isUserTyping = true;
+            updateClearButtonVisibility();
+            input.focus();
+            openDropdown(true);
+        });
+
+        toggleBtn.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+        });
+        toggleBtn.addEventListener('click', () => {
+            if (getNativeDisabled()) return;
+            if (isOpen) {
+                isUserTyping = false;
+                closeDropdown();
+                syncInputFromSelect(true);
+            } else {
+                isUserTyping = false;
+                input.focus();
+                openDropdown(true);
+            }
+        });
+
+        dropdown.addEventListener('mousedown', (e) => {
+            if (e.target.closest('.ss-option')) {
+                e.preventDefault();
+            } else {
+                // Allow dragging scrollbar smoothly without closing dropdown
+                suppressBlur = true;
+            }
+        });
+
+        dropdown.addEventListener('click', (e) => {
+            const optNode = e.target.closest('.ss-option');
+            if (!optNode) return;
+            const idx = parseInt(optNode.getAttribute('data-ss-idx'), 10);
+            if (!isNaN(idx) && filteredCache[idx]) {
+                selectOption(filteredCache[idx]);
+            }
+        });
+
+        document.addEventListener('mousedown', (e) => {
+            if (!isOpen) return;
+            if (!wrap.contains(e.target) && !dropdown.contains(e.target)) {
+                isUserTyping = false;
+                closeDropdown();
+                syncInputFromSelect(true);
+            }
+        });
+
+        window.addEventListener('resize', positionDropdown);
+        window.addEventListener('scroll', positionDropdown, true);
+
+        // Sync when native select or basin changes
+        selectEl.addEventListener('change', () => {
+            isUserTyping = false;
+            scheduleSync();
+        });
+
+        if (basinEl) {
+            basinEl.addEventListener('change', () => {
+                isUserTyping = false;
+                closeDropdown();
+                scheduleSync();
+            });
+        }
+
+        if (selectEl.form) {
+            selectEl.form.addEventListener('reset', () => {
+                isUserTyping = false;
+                closeDropdown();
+                setTimeout(() => {
+                    rebuildOptionsCache();
+                    updateDisabledState();
+                    syncInputFromSelect(true);
+                }, 0);
+            });
+        }
+
+        const observer = new MutationObserver(() => {
+            scheduleSync();
+        });
+        observer.observe(selectEl, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['disabled']
+        });
+
+        // Initial sync
+        rebuildOptionsCache();
+        updateDisabledState();
+        syncInputFromSelect(true);
+    }
+
+    function initAllStationSelects() {
+        const targets = new Set();
+        STATION_SELECT_IDS.forEach(id => {
+            const el = document.getElementById(id);
+            if (el && el.tagName === 'SELECT') targets.add(el);
+        });
+        document.querySelectorAll('select[data-searchable-station="true"]').forEach(el => targets.add(el));
+        targets.forEach(enhanceStationSelect);
+    }
+
+    window.enhanceStationSelect = enhanceStationSelect;
+    window.initSearchableStationSelects = initAllStationSelects;
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initAllStationSelects);
+    } else {
+        initAllStationSelects();
+    }
+    window.addEventListener('load', initAllStationSelects);
+})();
