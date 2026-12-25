@@ -138,11 +138,11 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
                 <div>
                     <label class="text-xs font-bold text-slate-500 block mb-1.5">ปีงบประมาณ <span class="text-rose-500">*</span></label>
-                    <select id="contractYear" class="w-full p-3 text-sm rounded-xl puffy-input"></select>
+                    <select id="contractYear" onchange="onFilterKeyChange()" class="w-full p-3 text-sm rounded-xl puffy-input"></select>
                 </div>
                 <div>
                     <label class="text-xs font-bold text-slate-500 block mb-1.5">งวดที่ตรวจ <span class="text-rose-500">*</span></label>
-                    <select id="periodSelect" class="w-full p-3 text-sm rounded-xl puffy-input">
+                    <select id="periodSelect" onchange="onFilterKeyChange()" class="w-full p-3 text-sm rounded-xl puffy-input">
                         <option value="งวดที่1">งวดที่ 1</option>
                         <option value="งวดที่2">งวดที่ 2</option>
                         <option value="งวดที่3">งวดที่ 3</option>
@@ -545,6 +545,49 @@
             onStationChange();
         }
 
+        let hasExistingEquipRecord = false;
+
+        function updateEquipSaveBtnLabel() {
+            const btnSave = document.getElementById('btnSaveCheck');
+            if (!btnSave) return;
+            btnSave.innerHTML = hasExistingEquipRecord
+                ? '<i class="ph-bold ph-arrows-clockwise text-xl"></i> บันทึกทับข้อมูลการตรวจสอบอุปกรณ์เดิม'
+                : '<i class="ph-bold ph-floppy-disk text-xl"></i> บันทึกผลการตรวจสอบอุปกรณ์ประจำสถานี';
+        }
+
+        function onFilterKeyChange() {
+            if (!hasFetchedStation) return;
+            hasFetchedStation = false;
+            hasExistingEquipRecord = false;
+            currentEquipmentItems = [];
+            pendingSlotFilesMap = {};
+            const btnSave = document.getElementById('btnSaveCheck');
+            if (btnSave) {
+                btnSave.disabled = true;
+                updateEquipSaveBtnLabel();
+            }
+            const savedBanner = document.getElementById('savedRecordBanner');
+            if (savedBanner) savedBanner.classList.add('hidden');
+            const quickBtns = document.getElementById('quickActionButtons');
+            if (quickBtns) quickBtns.classList.add('hidden');
+            const filterBar = document.getElementById('categoryFilterBar');
+            if (filterBar) filterBar.classList.add('hidden');
+            const noteSection = document.getElementById('inspectorNoteSection');
+            if (noteSection) noteSection.classList.add('hidden');
+            const addMissingSection = document.getElementById('addMissingSection');
+            if (addMissingSection) addMissingSection.classList.add('hidden');
+            const container = document.getElementById('equipmentListContainer');
+            if (container) {
+                container.innerHTML = `
+                    <div class="py-12 px-4 rounded-2xl bg-amber-50/60 border-2 border-amber-200 text-center">
+                        <div class="w-12 h-12 rounded-full bg-amber-100 text-amber-500 flex items-center justify-center mx-auto mb-3 text-2xl">
+                            <i class="ph-fill ph-hand-pointing"></i>
+                        </div>
+                        <p class="font-extrabold text-amber-800 text-sm">เปลี่ยนเงื่อนไข ปี / งวด / ลุ่มน้ำ / สถานี แล้ว — กรุณากดปุ่ม "ดึงรายการอุปกรณ์ประจำสถานีจากระบบ MAM" ใหม่ก่อนบันทึก</p>
+                    </div>`;
+            }
+        }
+
         function onStationChange() {
             const code = document.getElementById('stationSelect').value;
             const nameDisplay = document.getElementById('stationNameDisplay');
@@ -555,6 +598,7 @@
             } else {
                 nameDisplay.textContent = 'กรุณาเลือกกลุ่มลุ่มน้ำและรหัสสถานี';
             }
+            onFilterKeyChange();
         }
 
         // ดึงรายการอุปกรณ์ของสถานีจากเซิร์ฟเวอร์
@@ -633,10 +677,17 @@
                         }
                     });
                     document.getElementById('inspectorNote').value = savedRecord.inspector_note || '';
+                    hasExistingEquipRecord = true;
+                    const savedTextEl = document.getElementById('savedRecordText');
+                    if (savedTextEl) {
+                        savedTextEl.textContent = `พบข้อมูลเดิมของ ปี ${year} / ${period} / ลุ่มน้ำ${basin} / สถานี ${station} — ระบบโหลดค่าเดิมมาแสดงให้แล้ว หากกดบันทึกจะเป็นการบันทึกทับข้อมูลเดิม`;
+                    }
                     savedBanner.classList.remove('hidden');
                 } else {
+                    hasExistingEquipRecord = false;
                     document.getElementById('inspectorNote').value = '';
                 }
+                updateEquipSaveBtnLabel();
 
                 const normalizePhotoSlots = (rawPhotos) => {
                     const slots = [null, null, null];
@@ -1404,8 +1455,13 @@
 
                 const result = await response.json();
                 if (response.ok && result.success) {
-                    alert('✅ บันทึกผลการตรวจสอบอุปกรณ์และอัปโหลดภาพถ่ายเรียบร้อยแล้ว!');
+                    alert('✅ ' + (result.message || 'บันทึกผลการตรวจสอบอุปกรณ์และอัปโหลดภาพถ่ายเรียบร้อยแล้ว!'));
                     pendingSlotFilesMap = {};
+                    hasExistingEquipRecord = true;
+                    const savedTextEl = document.getElementById('savedRecordText');
+                    if (savedTextEl) {
+                        savedTextEl.textContent = `พบข้อมูลเดิมของ ปี ${year} / ${period} / ลุ่มน้ำ${basin} / สถานี ${stationCode} — ระบบโหลดค่าเดิมมาแสดงให้แล้ว หากกดบันทึกจะเป็นการบันทึกทับข้อมูลเดิม`;
+                    }
                     if (result.data && Array.isArray(result.data.items)) {
                         currentEquipmentItems = result.data.items.map((it, i) => ({ ...it, _index: i }));
                         renderEquipmentCards();
@@ -1418,7 +1474,7 @@
                 alert('❌ เกิดข้อผิดพลาด: ' + error.message);
             } finally {
                 btnSave.disabled = false;
-                btnSave.innerHTML = '<i class="ph-bold ph-floppy-disk text-xl"></i> บันทึกผลการตรวจสอบอุปกรณ์ประจำสถานี';
+                updateEquipSaveBtnLabel();
             }
         }
     </script>

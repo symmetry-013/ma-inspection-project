@@ -184,6 +184,10 @@
                             <option>เหนือน้ำ</option><option>ท้ายน้ำ</option><option>ปกติ</option>
                         </select>
                     </div>
+                    <div id="savedCalibBanner" class="hidden md:col-span-2 p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-300 text-emerald-800 text-xs md:text-sm font-bold flex items-center gap-2">
+                        <i class="ph-fill ph-arrows-clockwise text-emerald-600 text-xl shrink-0"></i>
+                        <span id="savedCalibBannerText">พบข้อมูลสอบเทียบเดิม ระบบโหลดค่าเดิมมาแสดงให้แล้ว หากกดส่งจะเป็นการบันทึกทับข้อมูลเดิม</span>
+                    </div>
                 </div>
             </div>
 
@@ -200,6 +204,7 @@
                     <div class="space-y-1.5">
                         <label class="text-sm font-bold text-sky-500 flex items-center gap-1"><i class="ph-bold ph-camera"></i> รูปถ่ายเสาวัดระดับน้ำ</label>
                         <input type="file" name="myFile" class="w-full" accept="image/*">
+                        <div id="existingPreview_myFileUrl" class="hidden mt-2"></div>
                     </div>
                     
                     <div class="space-y-1.5">
@@ -209,6 +214,7 @@
                     <div class="space-y-1.5">
                         <label class="text-sm font-bold text-sky-500 flex items-center gap-1"><i class="ph-bold ph-camera"></i> รูปถ่ายจาก RTU</label>
                         <input type="file" name="myFile2" class="w-full" accept="image/*">
+                        <div id="existingPreview_myFileUrl2" class="hidden mt-2"></div>
                     </div>
                     
                     <div class="space-y-1.5">
@@ -218,6 +224,7 @@
                     <div class="space-y-1.5">
                         <label class="text-sm font-bold text-sky-500 flex items-center gap-1"><i class="ph-bold ph-camera"></i> รูปถ่ายจาก Website</label>
                         <input type="file" name="myFile3" class="w-full" accept="image/*">
+                        <div id="existingPreview_myFileUrl3" class="hidden mt-2"></div>
                     </div>
                     
                     <div class="space-y-1.5 md:col-span-2 pt-2 border-t-2 border-sky-50">
@@ -240,6 +247,7 @@
                     <div class="space-y-1.5">
                         <label class="text-sm font-bold text-emerald-500 flex items-center gap-1"><i class="ph-bold ph-camera"></i> รูปถ่ายเสาวัดระดับน้ำ</label>
                         <input type="file" name="myFile4" class="w-full" accept="image/*">
+                        <div id="existingPreview_myFileUrl4" class="hidden mt-2"></div>
                     </div>
                     
                     <div class="space-y-1.5">
@@ -249,6 +257,7 @@
                     <div class="space-y-1.5">
                         <label class="text-sm font-bold text-emerald-500 flex items-center gap-1"><i class="ph-bold ph-camera"></i> รูปถ่ายจาก RTU</label>
                         <input type="file" name="myFile5" class="w-full" accept="image/*">
+                        <div id="existingPreview_myFileUrl5" class="hidden mt-2"></div>
                     </div>
                     
                     <div class="space-y-1.5">
@@ -258,6 +267,7 @@
                     <div class="space-y-1.5">
                         <label class="text-sm font-bold text-emerald-500 flex items-center gap-1"><i class="ph-bold ph-camera"></i> รูปถ่ายจาก Website</label>
                         <input type="file" name="myFile6" class="w-full" accept="image/*">
+                        <div id="existingPreview_myFileUrl6" class="hidden mt-2"></div>
                     </div>
                 </div>
             </div>
@@ -280,6 +290,7 @@
                     <div class="space-y-1.5">
                         <label class="text-sm font-bold text-violet-500 flex items-center gap-1"><i class="ph-bold ph-camera"></i> รูปถ่ายจาก RTU</label>
                         <input type="file" name="myFile7" class="w-full" accept="image/*">
+                        <div id="existingPreview_myFileUrl7" class="hidden mt-2"></div>
                     </div>
                     
                     <div class="space-y-1.5">
@@ -289,6 +300,7 @@
                     <div class="space-y-1.5">
                         <label class="text-sm font-bold text-violet-500 flex items-center gap-1"><i class="ph-bold ph-camera"></i> รูปถ่ายจาก Website</label>
                         <input type="file" name="myFile8" class="w-full" accept="image/*">
+                        <div id="existingPreview_myFileUrl8" class="hidden mt-2"></div>
                     </div>
                     
                     <div class="space-y-1.5 md:col-span-2 pt-2 border-t-2 border-violet-50">
@@ -378,11 +390,142 @@
             }
         }
 
+        const periodSelect = document.getElementById("myDataPeriod");
+        const CALIB_URL_FIELDS = ['myFileUrl', 'myFileUrl2', 'myFileUrl3', 'myFileUrl4', 'myFileUrl5', 'myFileUrl6', 'myFileUrl7', 'myFileUrl8'];
+        const CALIB_TEXT_FIELDS = ['myData4', 'myData5', 'myData6', 'myData7', 'myData8', 'myData9', 'myData10', 'myData11', 'myData12', 'myData13', 'myData14'];
+        let existingPhotoUrls = {};
+        let hasExistingCalibration = false;
+        let calibFetchSeq = 0;
+
+        function resolveCalibPhotoUrl(rawUrl) {
+            if (!rawUrl) return '';
+            const str = String(rawUrl).trim();
+            const m = str.match(/[?&]id=([a-zA-Z0-9_-]+)/) || str.match(/\/d\/([a-zA-Z0-9_-]+)/) || str.match(/\/api\/images\/([a-zA-Z0-9_-]+)/);
+            if (m) return `${API_BASE}/api/images/${m[1]}`;
+            if (str.startsWith('/')) return `${API_BASE}${str}`;
+            return str;
+        }
+
+        function updateCalibSubmitButtonLabel() {
+            const btn = document.getElementById('submitBtn');
+            if (!btn || btn.disabled) return;
+            btn.innerHTML = hasExistingCalibration
+                ? '<i class="ph-bold ph-arrows-clockwise text-2xl"></i> บันทึกทับข้อมูลสอบเทียบเดิม'
+                : '<i class="ph-bold ph-paper-plane-tilt text-2xl"></i> ยืนยันการส่งข้อมูลสอบเทียบ';
+        }
+
+        function renderCalibExistingPhoto(urlField) {
+            const box = document.getElementById(`existingPreview_${urlField}`);
+            if (!box) return;
+            const rawUrl = existingPhotoUrls[urlField] || '';
+            if (!rawUrl) {
+                box.classList.add('hidden');
+                box.innerHTML = '';
+                return;
+            }
+            const imgUrl = resolveCalibPhotoUrl(rawUrl);
+            box.classList.remove('hidden');
+            box.innerHTML = `
+                <div class="flex items-center gap-3 p-2 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                    <img src="${imgUrl}" class="w-14 h-14 rounded-lg object-cover border border-emerald-200 bg-white" onerror="this.src='https://placehold.co/100x100?text=Photo'">
+                    <div class="flex-grow min-w-0">
+                        <p class="text-[11px] font-extrabold text-emerald-700">มีรูปภาพเดิมบันทึกไว้แล้ว</p>
+                        <p class="text-[10px] font-semibold text-slate-500">เลือกไฟล์ใหม่ด้านบนเพื่อเปลี่ยนทับ หรือคงรูปเดิมไว้ได้</p>
+                    </div>
+                    <button type="button" onclick="clearCalibExistingPhoto('${urlField}')"
+                            class="px-2.5 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-500 text-rose-600 hover:text-white text-[11px] font-extrabold transition-all shrink-0">
+                        ลบรูปเดิม
+                    </button>
+                </div>`;
+        }
+
+        function clearCalibExistingPhoto(urlField) {
+            existingPhotoUrls[urlField] = '';
+            renderCalibExistingPhoto(urlField);
+        }
+
+        function clearLoadedCalibrationState(clearInputValues = false) {
+            hasExistingCalibration = false;
+            existingPhotoUrls = {};
+            CALIB_URL_FIELDS.forEach(f => {
+                existingPhotoUrls[f] = '';
+                renderCalibExistingPhoto(f);
+            });
+            if (clearInputValues) {
+                const locSel = document.getElementById('myData3');
+                if (locSel) locSel.value = '';
+                CALIB_TEXT_FIELDS.forEach(name => {
+                    const el = document.querySelector(`[name="${name}"]`);
+                    if (el) el.value = '';
+                });
+                document.querySelectorAll('#calibrationForm input[type="file"]').forEach(inp => { inp.value = ''; });
+            }
+            const banner = document.getElementById('savedCalibBanner');
+            if (banner) banner.classList.add('hidden');
+            updateCalibSubmitButtonLabel();
+        }
+
+        async function checkExistingCalibration() {
+            const year = (contractYearSelect.value || '').trim();
+            const period = (periodSelect.value || '').trim();
+            const basin = (basinSelect.value || '').trim();
+            const station = (stationInput.value || '').trim();
+            const seq = ++calibFetchSeq;
+
+            if (!year || !period || !basin || !station) {
+                clearLoadedCalibrationState(false);
+                return;
+            }
+
+            try {
+                const url = `${API_BASE}/api/calibration/existing?year=${encodeURIComponent(year)}&period=${encodeURIComponent(period)}&basin=${encodeURIComponent(basin)}&station=${encodeURIComponent(station)}`;
+                const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+                if (seq !== calibFetchSeq) return;
+                if (!res.ok || !(res.headers.get('content-type') || '').includes('application/json')) return;
+                const result = await res.json();
+                if (seq !== calibFetchSeq) return;
+
+                if (result.success && result.exists && result.data) {
+                    const d = result.data;
+                    hasExistingCalibration = true;
+                    const locSel = document.getElementById('myData3');
+                    if (locSel && d.myData3) locSel.value = d.myData3;
+
+                    CALIB_TEXT_FIELDS.forEach(name => {
+                        const el = document.querySelector(`[name="${name}"]`);
+                        if (el) el.value = (d[name] !== undefined && d[name] !== null) ? d[name] : '';
+                    });
+                    document.querySelectorAll('#calibrationForm input[type="file"]').forEach(inp => { inp.value = ''; });
+
+                    CALIB_URL_FIELDS.forEach(f => {
+                        existingPhotoUrls[f] = d[f] ? String(d[f]).trim() : '';
+                        renderCalibExistingPhoto(f);
+                    });
+
+                    const banner = document.getElementById('savedCalibBanner');
+                    const bannerText = document.getElementById('savedCalibBannerText');
+                    if (bannerText) {
+                        bannerText.textContent = `พบข้อมูลสอบเทียบเดิมของ ปี ${year} / ${period} / ลุ่มน้ำ${basin} / สถานี ${station} — ระบบโหลดค่าเดิมมาแสดงให้แล้ว หากกดส่งจะเป็นการบันทึกทับข้อมูลเดิม`;
+                    }
+                    if (banner) banner.classList.remove('hidden');
+                    updateCalibSubmitButtonLabel();
+                } else {
+                    clearLoadedCalibrationState(true);
+                }
+            } catch (e) {
+                // หากโหลดไม่สำเร็จ ยังสามารถกรอกและส่งทับได้ตามปกติ
+            }
+        }
+
+        contractYearSelect.addEventListener("change", checkExistingCalibration);
+        periodSelect.addEventListener("change", checkExistingCalibration);
+
         basinSelect.addEventListener("change", () => {
             const selectedBasin = basinSelect.value.trim();
             stationInput.innerHTML = '<option value="" disabled selected>-- เลือกรหัสสถานี --</option>';
             stationNameInput.value = "";
             applyCalibStationTypeUI("");
+            clearLoadedCalibrationState(true);
             if (typeof stationsData !== 'undefined' && stationsData[selectedBasin]) {
                 stationInput.disabled = false;
                 for (let code in stationsData[selectedBasin]) {
@@ -400,14 +543,17 @@
                 stationNameInput.value = stationsData[selectedBasin][code];
             } else { stationNameInput.value = ""; }
             applyCalibStationTypeUI(code);
+            checkExistingCalibration();
         });
 
         async function handleFormSubmit(event) {
             event.preventDefault();
             const btn = document.getElementById('submitBtn');
-            const originalText = btn.innerHTML;
             const form = event.target;
             const formData = new FormData(form);
+            CALIB_URL_FIELDS.forEach(f => {
+                formData.append(`existing_${f}`, existingPhotoUrls[f] || '');
+            });
 
             Swal.fire({ 
                 title: 'กำลังอัปโหลด... 🚀', 
@@ -438,7 +584,7 @@
                 if (response.ok && result.success) {
                     Swal.fire({ 
                         icon: 'success', 
-                        title: 'สอบเทียบสำเร็จ! 🎉', 
+                        title: result.overwritten ? 'อัปเดตทับข้อมูลเดิมสำเร็จ! 🎉' : 'สอบเทียบสำเร็จ! 🎉', 
                         text: result.message || 'บันทึกข้อมูลเรียบร้อยแล้ว',
                         confirmButtonColor: '#f59e0b',
                         customClass: {
@@ -452,6 +598,7 @@
                     stationInput.disabled = true;
                     stationNameInput.value = "";
                     applyCalibStationTypeUI("");
+                    clearLoadedCalibrationState(false);
                 } else { throw new Error(result.message || 'การตอบกลับจากเซิร์ฟเวอร์ผิดพลาด'); }
             } catch (error) {
                 console.error('Submit Error:', error);
@@ -468,7 +615,7 @@
                 });
             } finally { 
                 btn.disabled = false; 
-                btn.innerHTML = originalText; 
+                updateCalibSubmitButtonLabel();
             }
         }
     </script>

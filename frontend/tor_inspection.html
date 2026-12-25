@@ -135,11 +135,11 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
                 <div>
                     <label class="text-xs font-bold text-slate-500 block mb-1.5">ปีสัญญา (พ.ศ.) <span class="text-rose-500">*</span></label>
-                    <select id="contractYear" class="w-full p-3 text-sm rounded-xl puffy-input"></select>
+                    <select id="contractYear" onchange="onTorFilterKeyChange()" class="w-full p-3 text-sm rounded-xl puffy-input"></select>
                 </div>
                 <div>
                     <label class="text-xs font-bold text-slate-500 block mb-1.5">งวดงาน <span class="text-rose-500">*</span></label>
-                    <select id="periodSelect" class="w-full p-3 text-sm rounded-xl puffy-input">
+                    <select id="periodSelect" onchange="onTorFilterKeyChange()" class="w-full p-3 text-sm rounded-xl puffy-input">
                         <option value="1">งวดที่ 1</option>
                         <option value="2">งวดที่ 2</option>
                         <option value="3">งวดที่ 3</option>
@@ -320,7 +320,7 @@
             <!-- แถบแจ้งเตือนกรณีมีผลตรวจรับที่เคยบันทึกไว้แล้ว -->
             <div id="savedTorBanner" class="hidden mb-5 p-3.5 rounded-2xl bg-violet-50 border-2 border-violet-200 text-violet-800 text-xs font-bold flex items-center gap-2">
                 <i class="ph-fill ph-check-square-offset text-violet-500 text-lg shrink-0"></i>
-                <span>พบประวัติการตรวจรับงานของสถานีนี้ในงวดที่เลือก ระบบได้โหลดผลประเมิน พิกัด และรูปภาพเดิมมาแสดงให้แล้ว</span>
+                <span id="savedTorBannerText">พบประวัติการตรวจรับงานของสถานีนี้ในงวดที่เลือก ระบบได้โหลดผลประเมิน พิกัด และรูปภาพเดิมมาแสดงให้แล้ว</span>
             </div>
 
             <!-- พื้นที่แสดงรายการงานตาม TOR -->
@@ -811,6 +811,49 @@
             onStationChange();
         }
 
+        let hasExistingTorCheck = false;
+
+        function updateTorSaveBtnLabel() {
+            const btnSave = document.getElementById('btnSaveTor');
+            if (!btnSave) return;
+            btnSave.innerHTML = hasExistingTorCheck
+                ? '<i class="ph-bold ph-arrows-clockwise text-xl"></i> บันทึกทับข้อมูลตรวจรับงาน TOR เดิม'
+                : '<i class="ph-bold ph-floppy-disk text-xl"></i> บันทึกผลการตรวจรับงาน พิกัด GPS และภาพถ่ายสถานี';
+        }
+
+        function onTorFilterKeyChange() {
+            if (!hasFetchedStation) return;
+            hasFetchedStation = false;
+            hasExistingTorCheck = false;
+            currentEvaluations = [];
+            savedExistingPhotos = [];
+            renderExistingPhotos();
+            renderNewPhotoPreviews();
+            const btnSave = document.getElementById('btnSaveTor');
+            if (btnSave) {
+                btnSave.disabled = true;
+                updateTorSaveBtnLabel();
+            }
+            const savedBanner = document.getElementById('savedTorBanner');
+            if (savedBanner) savedBanner.classList.add('hidden');
+            const summaryCard = document.getElementById('jobSummaryCard');
+            if (summaryCard) summaryCard.classList.add('hidden');
+            const quickBtns = document.getElementById('quickPassButtons');
+            if (quickBtns) quickBtns.classList.add('hidden');
+            const noteSection = document.getElementById('committeeNoteSection');
+            if (noteSection) noteSection.classList.add('hidden');
+            const container = document.getElementById('torTasksContainer');
+            if (container) {
+                container.innerHTML = `
+                    <div class="py-12 px-4 rounded-2xl bg-pink-50/50 border-2 border-pink-200 text-center">
+                        <div class="w-12 h-12 rounded-full bg-pink-100 text-pink-500 flex items-center justify-center mx-auto mb-3 text-2xl">
+                            <i class="ph-fill ph-hand-pointing"></i>
+                        </div>
+                        <p class="font-extrabold text-pink-800 text-sm">เปลี่ยนเงื่อนไข ปี / งวด / ลุ่มน้ำ / สถานี แล้ว — กรุณากดปุ่ม "ดึงข้อมูลจากระบบ MAM ล่าสุด" ใหม่ก่อนบันทึก</p>
+                    </div>`;
+            }
+        }
+
         function onStationChange() {
             const code = document.getElementById('stationSelect').value;
             const nameDisplay = document.getElementById('stationNameDisplay');
@@ -823,6 +866,7 @@
             } else {
                 nameDisplay.textContent = 'กรุณาเลือกกลุ่มลุ่มน้ำและรหัสสถานี';
             }
+            onTorFilterKeyChange();
             renderStandardChecks();
         }
 
@@ -928,8 +972,14 @@
                     savedExistingPhotos = Array.isArray(savedCheck.photos) ? savedCheck.photos.slice(0, MAX_STATION_PHOTOS) : [];
                     renderExistingPhotos();
                     renderNewPhotoPreviews();
+                    hasExistingTorCheck = true;
+                    const bannerTextEl = document.getElementById('savedTorBannerText');
+                    if (bannerTextEl) {
+                        bannerTextEl.textContent = `พบข้อมูลเดิมของ ปี ${year} / งวดที่ ${period} / ลุ่มน้ำ${basin} / สถานี ${station} — ระบบโหลดผลประเมิน พิกัด และรูปภาพเดิมมาแสดงให้แล้ว หากกดบันทึกจะเป็นการบันทึกทับข้อมูลเดิม`;
+                    }
                     savedBanner.classList.remove('hidden');
                 } else {
+                    hasExistingTorCheck = false;
                     standardChecks = { clean: 'True', calib_wl: 'True', calib_r: 'True', power: 'True' };
                     renderStandardChecks();
                     document.getElementById('committeeNote').value = '';
@@ -938,6 +988,7 @@
                     renderExistingPhotos();
                     renderNewPhotoPreviews();
                 }
+                updateTorSaveBtnLabel();
 
                 currentEvaluations = extraTasksOnly.map((t, idx) => {
                     const prev = savedMap[t.task_key];
@@ -1136,8 +1187,13 @@
 
                 const result = await response.json();
                 if (response.ok && result.success) {
-                    alert('✅ บันทึกผลการตรวจรับงานตาม TOR พิกัด GPS และภาพถ่ายสภาพสถานีเรียบร้อยแล้ว!');
+                    alert('✅ ' + (result.message || 'บันทึกผลการตรวจรับงานตาม TOR พิกัด GPS และภาพถ่ายสภาพสถานีเรียบร้อยแล้ว!'));
                     clearNewPhotos();
+                    hasExistingTorCheck = true;
+                    const bannerTextEl = document.getElementById('savedTorBannerText');
+                    if (bannerTextEl) {
+                        bannerTextEl.textContent = `พบข้อมูลเดิมของ ปี ${year} / งวดที่ ${period} / ลุ่มน้ำ${basin} / สถานี ${stationId} — ระบบโหลดผลประเมิน พิกัด และรูปภาพเดิมมาแสดงให้แล้ว หากกดบันทึกจะเป็นการบันทึกทับข้อมูลเดิม`;
+                    }
                     if (Array.isArray(result.photos)) {
                         savedExistingPhotos = result.photos;
                         renderExistingPhotos();
@@ -1150,7 +1206,7 @@
                 alert('❌ เกิดข้อผิดพลาด: ' + error.message);
             } finally {
                 btnSave.disabled = false;
-                btnSave.innerHTML = '<i class="ph-bold ph-floppy-disk text-xl"></i> บันทึกผลการตรวจรับงาน พิกัด GPS และภาพถ่ายสถานี';
+                updateTorSaveBtnLabel();
             }
         }
     </script>

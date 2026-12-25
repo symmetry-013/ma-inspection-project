@@ -207,6 +207,10 @@
                         <input type="text" name="name_id" id="name_id" readonly 
                                class="w-full p-4 rounded-xl bg-slate-50 border-2 border-slate-200 text-sky-600 font-extrabold text-center text-lg focus:outline-none">
                     </div>
+                    <div id="savedInspectionBanner" class="hidden md:col-span-2 lg:col-span-3 p-3.5 rounded-2xl bg-sky-50 border-2 border-sky-300 text-sky-800 text-xs md:text-sm font-bold flex items-center gap-2">
+                        <i class="ph-fill ph-arrows-clockwise text-sky-600 text-xl shrink-0"></i>
+                        <span id="savedInspectionBannerText">พบข้อมูลการตรวจเดิม ระบบโหลดค่าเดิมมาแสดงให้แล้ว หากกดบันทึกจะเป็นการบันทึกทับข้อมูลเดิม</span>
+                    </div>
                 </div>
             </div>
 
@@ -364,6 +368,15 @@
                             </div>
                             <input type="file" name="photos" id="photos" accept="image/*" multiple capture="environment" class="hidden" onchange="previewImages(event)" />
                         </label>
+                    </div>
+
+                    <div id="existingPhotosSection" class="hidden mb-3 space-y-2 bg-sky-50/70 p-4 rounded-2xl border-2 border-sky-200">
+                        <div class="flex justify-between items-center">
+                            <span class="text-xs font-extrabold text-sky-700 flex items-center gap-1.5">
+                                <i class="ph-fill ph-images text-sky-500"></i> รูปภาพเดิมที่บันทึกไว้แล้ว (<span id="existingPhotosCount">0</span> รูป)
+                            </span>
+                        </div>
+                        <div id="existingPhotosGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2"></div>
                     </div>
 
                     <div id="imagePreviewContainer" class="hidden space-y-3 bg-slate-50 p-4 rounded-2xl border-2 border-slate-200">
@@ -578,11 +591,187 @@
             }
         }
 
+        const sayaSelect = document.getElementById("saya");
+        let savedExistingPhotos = [];
+        let hasExistingInspection = false;
+        let insFetchSeq = 0;
+
+        function resolveInsPhotoUrl(rawUrl) {
+            if (!rawUrl) return '';
+            const str = String(rawUrl).trim();
+            const m = str.match(/[?&]id=([a-zA-Z0-9_-]+)/) || str.match(/\/d\/([a-zA-Z0-9_-]+)/) || str.match(/\/api\/images\/([a-zA-Z0-9_-]+)/);
+            if (m) return `${API_BASE}/api/images/${m[1]}`;
+            if (str.startsWith('/')) return `${API_BASE}${str}`;
+            return str;
+        }
+
+        function renderExistingInspectionPhotos() {
+            const section = document.getElementById('existingPhotosSection');
+            const grid = document.getElementById('existingPhotosGrid');
+            const countEl = document.getElementById('existingPhotosCount');
+            if (!section || !grid) return;
+            if (!Array.isArray(savedExistingPhotos) || savedExistingPhotos.length === 0) {
+                section.classList.add('hidden');
+                grid.innerHTML = '';
+                if (countEl) countEl.textContent = '0';
+                return;
+            }
+            section.classList.remove('hidden');
+            if (countEl) countEl.textContent = String(savedExistingPhotos.length);
+            grid.innerHTML = '';
+            savedExistingPhotos.forEach((ph, idx) => {
+                const rawUrl = typeof ph === 'string' ? ph : (ph.thumbnailUrl || ph.webViewLink || ph.url || (ph.fileId ? `/api/images/${ph.fileId}` : ''));
+                const imgUrl = resolveInsPhotoUrl(rawUrl);
+                const div = document.createElement('div');
+                div.className = 'relative group aspect-square rounded-xl overflow-hidden border-2 border-sky-200 bg-white shadow-sm';
+                div.innerHTML = `
+                    <img src="${imgUrl}" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/150x150?text=Photo'">
+                    <button type="button" onclick="removeExistingInspectionPhoto(${idx})" title="ลบรูปเดิมนี้"
+                            class="absolute top-1 right-1 bg-rose-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs shadow">
+                        <i class="ph-bold ph-x"></i>
+                    </button>`;
+                grid.appendChild(div);
+            });
+        }
+
+        function removeExistingInspectionPhoto(idx) {
+            savedExistingPhotos.splice(idx, 1);
+            renderExistingInspectionPhotos();
+        }
+
+        function setRadioValue(name, val) {
+            const target = (val === undefined || val === null) ? '' : String(val);
+            const radios = document.querySelectorAll(`input[type="radio"][name="${name}"]`);
+            if (!radios || radios.length === 0) return;
+            let matched = false;
+            radios.forEach(r => {
+                if (r.value === target) {
+                    r.checked = true;
+                    matched = true;
+                }
+            });
+            if (!matched) {
+                const noneRadio = document.querySelector(`input[type="radio"][name="${name}"][value=""]`);
+                if (noneRadio) noneRadio.checked = true;
+            }
+        }
+
+        function clearLoadedInspectionState() {
+            hasExistingInspection = false;
+            savedExistingPhotos = [];
+            renderExistingInspectionPhotos();
+            const banner = document.getElementById('savedInspectionBanner');
+            if (banner) banner.classList.add('hidden');
+            const btnText = document.getElementById('btnText');
+            if (btnText) btnText.textContent = 'บันทึกส่งข้อมูลการตรวจ';
+        }
+
+        async function checkExistingInspection() {
+            const year = (contractYearSelect.value || '').trim();
+            const period = (sayaSelect.value || '').trim();
+            const basin = (basinSelect.value || '').trim();
+            const station = (stationInput.value || '').trim();
+            const seq = ++insFetchSeq;
+
+            if (!year || !period || !basin || !station) {
+                clearLoadedInspectionState();
+                return;
+            }
+
+            try {
+                const url = `${API_BASE}/api/inspection/existing?year=${encodeURIComponent(year)}&saya=${encodeURIComponent(period)}&code=${encodeURIComponent(basin)}&id_name=${encodeURIComponent(station)}`;
+                const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+                if (seq !== insFetchSeq) return;
+                if (!res.ok || !(res.headers.get('content-type') || '').includes('application/json')) return;
+                const result = await res.json();
+                if (seq !== insFetchSeq) return;
+
+                if (result.success && result.exists && result.data) {
+                    const d = result.data;
+                    hasExistingInspection = true;
+
+                    const instSel = document.getElementById('install_status');
+                    if (instSel && d.install_status) instSel.value = d.install_status;
+
+                    ['clean', 'pai', 'power', 'power1', 'online', 'wl', 'wl1', 'r', 'sta_p1', 'sta_p2', 'sta_cctv1', 'sta_cctv2', 'sta_r', 'sta_s'].forEach(k => {
+                        setRadioValue(k, d[k]);
+                    });
+
+                    const rtuSel = document.getElementById('rtuTypeSelect');
+                    if (d.plc) {
+                        rtuSel.value = 'plc';
+                        onRtuTypeChange('plc');
+                        ['plc', 'sta_m1', 'sta_m2'].forEach(k => setRadioValue(k, d[k]));
+                    } else if (d.sta_cpu || d.sta_ai || d.sta_di || d.sta_do || d.sta_io || d.sta_m1 || d.sta_m2) {
+                        rtuSel.value = 'rtu';
+                        onRtuTypeChange('rtu');
+                        ['sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'sta_m1', 'sta_m2'].forEach(k => setRadioValue(k, d[k]));
+                    } else {
+                        rtuSel.value = '';
+                        onRtuTypeChange('');
+                    }
+
+                    const wlSel = document.getElementById('wlTypeSelect');
+                    if (d.sta_wl || d.sta_tro || d.sta_gass) {
+                        wlSel.value = 'bubble';
+                        onWlTypeChange('bubble');
+                        ['sta_wl', 'sta_tro', 'sta_gass'].forEach(k => setRadioValue(k, d[k]));
+                    } else if (d.sta_wl1) {
+                        wlSel.value = 'radar';
+                        onWlTypeChange('radar');
+                        setRadioValue('sta_wl1', d.sta_wl1);
+                    } else if (d.sta_wl2 || d.sta_saling) {
+                        wlSel.value = 'float';
+                        onWlTypeChange('float');
+                        ['sta_wl2', 'sta_saling'].forEach(k => setRadioValue(k, d[k]));
+                    } else {
+                        wlSel.value = '';
+                        onWlTypeChange('');
+                    }
+
+                    ['b1', 'b2', 'sta1', 'sta2', 'pole1', 'pole2', 'note', 'note2'].forEach(k => {
+                        const el = document.querySelector(`[name="${k}"]`);
+                        if (el) el.value = (d[k] !== undefined && d[k] !== null) ? d[k] : '';
+                    });
+
+                    savedExistingPhotos = Array.isArray(d.photos) ? [...d.photos] : [];
+                    renderExistingInspectionPhotos();
+
+                    if ((lat === null || lon === null) && d.lat && d.lon) {
+                        const pLat = parseFloat(d.lat);
+                        const pLon = parseFloat(d.lon);
+                        if (!isNaN(pLat) && !isNaN(pLon)) {
+                            lat = pLat; lon = pLon;
+                            updateGPSUI('success');
+                        }
+                    }
+
+                    const banner = document.getElementById('savedInspectionBanner');
+                    const bannerText = document.getElementById('savedInspectionBannerText');
+                    if (bannerText) {
+                        bannerText.textContent = `พบข้อมูลการตรวจเดิมของ ปี ${year} / ${period} / ลุ่มน้ำ${basin} / สถานี ${station} — ระบบโหลดค่าเดิมมาแสดงให้แล้ว หากกดบันทึกจะเป็นการบันทึกทับข้อมูลเดิม`;
+                    }
+                    if (banner) banner.classList.remove('hidden');
+                    const btnText = document.getElementById('btnText');
+                    if (btnText) btnText.textContent = 'บันทึกทับข้อมูลการตรวจเดิม';
+                    applyInspectionStationTypeUI(station);
+                } else {
+                    clearLoadedInspectionState();
+                }
+            } catch (e) {
+                // หากโหลดไม่สำเร็จ ยังสามารถกรอกและบันทึกทับได้ตามปกติ
+            }
+        }
+
+        contractYearSelect.addEventListener("change", checkExistingInspection);
+        sayaSelect.addEventListener("change", checkExistingInspection);
+
         basinSelect.addEventListener("change", () => {
             const selectedBasin = basinSelect.value.trim();
             stationInput.innerHTML = '<option value="" disabled selected>-- เลือกรหัสสถานี --</option>'; 
             stationNameInput.value = "";
             applyInspectionStationTypeUI("");
+            clearLoadedInspectionState();
             if (typeof stationsData !== 'undefined' && stationsData[selectedBasin]) {
                 stationInput.disabled = false;
                 for (let code in stationsData[selectedBasin]) {
@@ -600,6 +789,7 @@
                 stationNameInput.value = stationsData[selectedBasin][code];
             } else { stationNameInput.value = ""; }
             applyInspectionStationTypeUI(code);
+            checkExistingInspection();
         });
 
         // --- Submit Logic ---
@@ -629,6 +819,7 @@
             const formData = new FormData(form);
             if (lat !== null) formData.append('lat', lat);
             if (lon !== null) formData.append('lon', lon);
+            formData.append('existingPhotos', JSON.stringify(savedExistingPhotos));
 
             Swal.fire({
                 title: 'กำลังส่งข้อมูล... 🚀', 
@@ -665,13 +856,15 @@
                     document.getElementById('modemGroup').classList.add('hidden');
                     document.getElementById('wlDynamicFields').innerHTML = '';
                     clearImages();
+                    clearLoadedInspectionState();
                     
                     Swal.fire({ 
                         position: 'center', 
                         icon: 'success', 
-                        title: 'บันทึกสำเร็จ! 🎉', 
+                        title: result.overwritten ? 'อัปเดตทับข้อมูลเดิมสำเร็จ! 🎉' : 'บันทึกสำเร็จ! 🎉', 
+                        text: result.message || 'บันทึกข้อมูลเรียบร้อยแล้ว',
                         showConfirmButton: false, 
-                        timer: 2000,
+                        timer: 2200,
                         customClass: {
                             popup: 'rounded-3xl border-4 border-white shadow-2xl',
                             title: 'font-prompt font-extrabold text-emerald-600',

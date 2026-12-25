@@ -856,20 +856,51 @@ async function generateInspectionPDF(
         const termDisplay = (!term || String(term).toLowerCase() === 'all') ? 'ทั้งหมด' : term;
         const reportDateStr = getThaiDate(inspections.length > 0 ? (inspections[0].timestamp || inspections[0].createdAt || new Date()) : new Date());
 
-        // เตรียมข้อมูลวิเคราะห์แต่ละสถานีไว้ล่วงหน้า
+        const normalizeBasinKey = (b) => {
+            const clean = String(b || '').trim();
+            if (!clean || clean === '-' || clean.toLowerCase() === 'all') return '';
+            const aliasMap = {
+                'โขงตะวันออกเฉียงเหนือ': 'โขงอีสาน',
+                'ชายฝั่งทะเลตะวันออก': 'ชายทะเลฝั่งตะวันออก',
+                'เพชรบุรี - ประจวบคีรีขันธ์': 'เพชรบุรี-ประจวบคีรีขันธ์',
+                'โตนเลสาบ': 'โตนเลสาป',
+                'โครงการงานจ้างปรับปรุงระบบโทรมาตรติดตามสถานการณ์น้ำในพื้นที่โครงการส่งน้ำและบำรุงรักษาปราณบุรี': 'KRC'
+            };
+            return aliasMap[clean] || clean;
+        };
+        const getDocYear = (doc) => {
+            if (!doc) return '';
+            if (doc.contractYear && String(doc.contractYear).trim() !== '') return String(doc.contractYear).trim();
+            const d = new Date(doc.timestamp || doc.createdAt || Date.now());
+            if (isNaN(d.getTime())) return '';
+            let y = d.getFullYear() + 543;
+            if (d.getMonth() >= 9) y += 1;
+            return String(y);
+        };
+
+        // เตรียมข้อมูลวิเคราะห์แต่ละสถานีไว้ล่วงหน้า (จับคู่ตาม ปี >> งวด >> ลุ่ม >> สถานี เป็นลำดับแรก)
         const matchedCalibIds = new Set();
         const stationBundle = inspections.map((item) => {
             const normSt = normalizeCode(item.id_name);
+            const itemYear = getDocYear(item);
             const itemPNum = parsePeriodNum(item.saya || item.period || rawTerm);
-            const equipDoc = equipmentChecks.find(ec => normalizeCode(ec.station_code) === normSt && (!itemPNum || parsePeriodNum(ec.period) === itemPNum))
-                || equipmentChecks.find(ec => normalizeCode(ec.station_code) === normSt)
-                || null;
-            const torDoc = torChecks.find(t => normalizeCode(t.station_id) === normSt && (!itemPNum || parsePeriodNum(t.period) === itemPNum))
-                || torChecks.find(t => normalizeCode(t.station_id) === normSt)
-                || null;
-            const calibDoc = calibrations.find(c => normalizeCode(c.myData1) === normSt && (!itemPNum || parsePeriodNum(c.myDataPeriod) === itemPNum))
-                || calibrations.find(c => normalizeCode(c.myData1) === normSt)
-                || null;
+            const itemBasinKey = normalizeBasinKey(item.code || item.basin);
+
+            const matchByKey = (arr, stField, periodField, basinField) => (
+                arr.find(d =>
+                    normalizeCode(d[stField]) === normSt &&
+                    (!itemPNum || parsePeriodNum(d[periodField]) === itemPNum) &&
+                    (!itemYear || getDocYear(d) === itemYear) &&
+                    (!itemBasinKey || !normalizeBasinKey(d[basinField]) || normalizeBasinKey(d[basinField]) === itemBasinKey)
+                ) ||
+                arr.find(d => normalizeCode(d[stField]) === normSt && (!itemPNum || parsePeriodNum(d[periodField]) === itemPNum)) ||
+                arr.find(d => normalizeCode(d[stField]) === normSt) ||
+                null
+            );
+
+            const equipDoc = matchByKey(equipmentChecks, 'station_code', 'period', 'basin');
+            const torDoc = matchByKey(torChecks, 'station_id', 'period', 'basin');
+            const calibDoc = matchByKey(calibrations, 'myData1', 'myDataPeriod', 'myData0');
             if (calibDoc && calibDoc._id) matchedCalibIds.add(String(calibDoc._id));
 
             const stMamBase = mamEquipments.filter(m => normalizeCode(m.station_id || m.station_code) === normSt);

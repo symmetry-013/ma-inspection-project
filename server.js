@@ -110,6 +110,131 @@ function formatPeriodLabel(periodInput) {
     return `งวดที่${num}`;
 }
 
+// แปลงชื่อกลุ่มลุ่มน้ำที่เป็นคำพ้อง (Alias) ให้เป็นชื่อกลางเดียวกันเพื่อใช้จับคู่ ปี >> งวด >> ลุ่ม >> สถานี
+const CANONICAL_BASIN_MAP = {
+    'โขงอีสาน': 'โขงอีสาน',
+    'โขงตะวันออกเฉียงเหนือ': 'โขงอีสาน',
+    'ชายทะเลฝั่งตะวันออก': 'ชายทะเลฝั่งตะวันออก',
+    'ชายฝั่งทะเลตะวันออก': 'ชายทะเลฝั่งตะวันออก',
+    'เพชรบุรี-ประจวบคีรีขันธ์': 'เพชรบุรี-ประจวบคีรีขันธ์',
+    'เพชรบุรี - ประจวบคีรีขันธ์': 'เพชรบุรี-ประจวบคีรีขันธ์',
+    'โตนเลสาป': 'โตนเลสาป',
+    'โตนเลสาบ': 'โตนเลสาป',
+    'KRC': 'KRC',
+    'โครงการงานจ้างปรับปรุงระบบโทรมาตรติดตามสถานการณ์น้ำในพื้นที่โครงการส่งน้ำและบำรุงรักษาปราณบุรี': 'KRC'
+};
+
+function normalizeBasinKey(basin) {
+    const clean = String(basin || '').trim();
+    if (!clean || clean === '-' || clean.toLowerCase() === 'all') return '';
+    return CANONICAL_BASIN_MAP[clean] || clean;
+}
+
+function buildCompositeKey(year, period, basin, station) {
+    const y = String(year || '').trim();
+    const p = parsePeriodNumber(period || '1');
+    const b = normalizeBasinKey(basin);
+    const s = normalizeStationCode(station);
+    return `${y}_${p}_${b}_${s}`;
+}
+
+// ค้นหาข้อมูลเดิมตามเงื่อนไข composite key: ปี >> งวด >> ลุ่ม >> สถานี (เรียงล่าสุดขึ้นก่อน)
+async function findRecordsByCompositeKey(Model, fieldMap, { year, period, basin, station }) {
+    const yearVal = getThaiFiscalYear(new Date(), year);
+    const pRegex = buildPeriodRegex(period || '1');
+    const rawStation = String(station || '').trim();
+    const normStation = normalizeStationCode(rawStation);
+    const stRegex = buildStationCodeRegex(rawStation);
+
+    if (!normStation) return [];
+
+    const stationCandidates = [rawStation];
+    if (normStation && normStation !== rawStation) stationCandidates.push(normStation);
+
+    const query = {
+        [fieldMap.periodField]: pRegex,
+        $or: [
+            { [fieldMap.stationField]: { $in: stationCandidates } },
+            ...(stRegex ? [{ [fieldMap.stationField]: stRegex }] : [])
+        ]
+    };
+
+    const cleanBasin = String(basin || '').trim();
+    const normBasin = normalizeBasinKey(cleanBasin);
+    if (normBasin) {
+        const aliases = getBasinAliases(cleanBasin);
+        const allAliases = [...new Set([...aliases, ...getBasinAliases(normBasin), cleanBasin, normBasin].filter(Boolean))];
+        query[fieldMap.basinField] = allAliases.length > 1 ? { $in: allAliases } : allAliases[0];
+    }
+
+    const candidates = await Model.find(query).sort({ timestamp: -1, createdAt: -1 }).lean();
+    return candidates.filter(doc => {
+        const docYear = getThaiFiscalYear(doc.timestamp || doc.createdAt, doc[fieldMap.yearField]);
+        if (docYear !== yearVal) return false;
+        if (normBasin) {
+            const docBasinKey = normalizeBasinKey(doc[fieldMap.basinField]);
+            if (docBasinKey && docBasinKey !== normBasin) return false;
+        }
+        return normalizeStationCode(doc[fieldMap.stationField]) === normStation;
+    });
+}
+
+// บันทึกข้อมูลแบบทับข้อมูลเดิม (UPSERT + ล้างรายการซ้ำเดิมถ้ามี) ตามเงื่อนไข ปี >> งวด >> ลุ่ม >> สถานี
+async function upsertByCompositeKey(Model, fieldMap, keyParts, recordData) {
+    const matched = await findRecordsByCompositeKey(Model, fieldMap, keyParts);
+    const now = recordData.timestamp || new Date();
+
+    if (matched.length > 0) {
+        const latest = matched[0];
+        const replacement = {
+            ...recordData,
+            timestamp: now,
+            createdAt: latest.createdAt || now,
+            updatedAt: now
+        };
+        delete replacement._id;
+        delete replacement.__v;
+
+        const saved = await Model.findOneAndReplace(
+            { _id: latest._id },
+            replacement,
+            { new: true }
+        );
+
+        let removedDuplicates = 0;
+        if (matched.length > 1) {
+            const dupIds = matched.slice(1).map(d => d._id);
+            const delRes = await Model.deleteMany({ _id: { $in: dupIds } });
+            removedDuplicates = delRes.deletedCount || 0;
+        }
+
+        return { doc: saved, overwritten: true, removedDuplicates };
+    }
+
+    const created = await Model.create(recordData);
+    return { doc: created, overwritten: false, removedDuplicates: 0 };
+}
+
+// กรองรายการซ้ำโดยคงไว้เฉพาะรายการล่าสุดต่อ 1 คีย์ ปี >> งวด >> ลุ่ม >> สถานี
+function deduplicateByCompositeKey(docs, fieldMap) {
+    if (!Array.isArray(docs) || docs.length <= 1) return docs || [];
+    const sorted = [...docs].sort((a, b) => new Date(b.timestamp || b.createdAt || 0) - new Date(a.timestamp || a.createdAt || 0));
+    const seen = new Set();
+    const unique = [];
+    for (const doc of sorted) {
+        const y = getThaiFiscalYear(doc.timestamp || doc.createdAt, doc[fieldMap.yearField]);
+        const p = parsePeriodNumber(doc[fieldMap.periodField] || '1');
+        const b = normalizeBasinKey(doc[fieldMap.basinField]);
+        const s = normalizeStationCode(doc[fieldMap.stationField]);
+        const key = `${y}_${p}_${b}_${s}`;
+        if (!s || !seen.has(key)) {
+            if (s) seen.add(key);
+            unique.push(doc);
+        }
+    }
+    return unique;
+}
+
 // แปลงรายการอุปกรณ์จาก mam_equipment.html และผลประเมินจาก tor_inspection.html
 // ให้เป็นคีย์มาตรฐานเดิม (clean, sta_cpu, sta_m1, sta_p1, ...) เพื่อใช้เงื่อนไขเดิมในรายงานทั้งหมด
 function mapMamDataToLegacyRecord(torDoc, equipDoc) {
@@ -373,16 +498,37 @@ async function buildUnifiedInspections(filterOptions = {}) {
         legacyList = legacyList.filter(item => getThaiFiscalYear(item.timestamp || item.createdAt, item.contractYear) === String(year));
     }
 
+    // กรองรายการซ้ำของ TorCheck และ EquipmentCheck ตาม ปี >> งวด >> ลุ่ม >> สถานี (คงไว้เฉพาะรายการล่าสุด)
+    torList = deduplicateByCompositeKey(torList, {
+        yearField: 'contractYear',
+        periodField: 'period',
+        basinField: 'basin',
+        stationField: 'station_id'
+    });
+    equipList = deduplicateByCompositeKey(equipList, {
+        yearField: 'contractYear',
+        periodField: 'period',
+        basinField: 'basin',
+        stationField: 'station_code'
+    });
+    legacyList = deduplicateByCompositeKey(legacyList, {
+        yearField: 'contractYear',
+        periodField: 'saya',
+        basinField: 'code',
+        stationField: 'id_name'
+    });
+
     const unifiedMap = new Map();
 
-    // 1. จับคู่ TorCheck กับ EquipmentCheck ตาม ปี_งวด_รหัสสถานี
+    // 1. จับคู่ TorCheck กับ EquipmentCheck ตาม ปี >> งวด >> ลุ่ม >> สถานี
     const mamGroupMap = new Map();
 
     torList.forEach(t => {
         const y = t.contractYear || getThaiFiscalYear(t.timestamp);
         const p = parsePeriodNumber(t.period);
+        const b = normalizeBasinKey(t.basin);
         const code = normalizeStationCode(t.station_id);
-        const key = `${y}_${p}_${code}`;
+        const key = `${y}_${p}_${b}_${code}`;
         if (!mamGroupMap.has(key)) mamGroupMap.set(key, { tor: t, equip: null });
         else if (!mamGroupMap.get(key).tor) mamGroupMap.get(key).tor = t;
     });
@@ -390,8 +536,9 @@ async function buildUnifiedInspections(filterOptions = {}) {
     equipList.forEach(e => {
         const y = e.contractYear || getThaiFiscalYear(e.timestamp);
         const p = parsePeriodNumber(e.period);
+        const b = normalizeBasinKey(e.basin);
         const code = normalizeStationCode(e.station_code);
-        const key = `${y}_${p}_${code}`;
+        const key = `${y}_${p}_${b}_${code}`;
         if (!mamGroupMap.has(key)) mamGroupMap.set(key, { tor: null, equip: e });
         else if (!mamGroupMap.get(key).equip) mamGroupMap.get(key).equip = e;
     });
@@ -404,8 +551,9 @@ async function buildUnifiedInspections(filterOptions = {}) {
     legacyList.forEach(leg => {
         const y = getThaiFiscalYear(leg.timestamp || leg.createdAt, leg.contractYear);
         const p = parsePeriodNumber(leg.saya || '1');
+        const b = normalizeBasinKey(leg.code || leg.basin);
         const code = normalizeStationCode(leg.id_name);
-        const key = `${y}_${p}_${code}`;
+        const key = `${y}_${p}_${b}_${code}`;
         if (!unifiedMap.has(key)) {
             unifiedMap.set(key, {
                 ...leg,
@@ -1226,20 +1374,80 @@ app.get('/api/inspections', checkApiAuth, async (req, res) => {
     }
 });
 
-// คง Endpoint POST /api/inspection ไว้เผื่อกรณีมีข้อมูลค้างส่ง
+// ดึงข้อมูลเดิมของหน้า inspection.html ตามเงื่อนไข ปี >> งวด >> ลุ่ม >> สถานี
+app.get('/api/inspection/existing', checkApiAuth, async (req, res) => {
+    try {
+        const year = req.query.year || req.query.contractYear;
+        const period = req.query.period || req.query.saya;
+        const basin = req.query.basin || req.query.code;
+        const station = req.query.station || req.query.id_name;
+
+        if (!year || !period || !basin || !station) {
+            return res.status(200).json({ success: true, exists: false, data: null });
+        }
+
+        const matched = await findRecordsByCompositeKey(
+            Inspection,
+            { yearField: 'contractYear', periodField: 'saya', basinField: 'code', stationField: 'id_name' },
+            { year, period, basin, station }
+        );
+        const existing = matched[0] || null;
+        return res.status(200).json({ success: true, exists: Boolean(existing), data: existing });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// คง Endpoint POST /api/inspection ไว้ โดยอัปเดตทับข้อมูลเดิมตามเงื่อนไข ปี >> งวด >> ลุ่ม >> สถานี
 app.post('/api/inspection', upload.array('photos', 10), async (req, res) => {
     try {
         const formData = { ...req.body };
-        formData.timestamp = new Date();
-        formData.contractYear = getThaiFiscalYear(formData.timestamp, formData.contractYear);
+        const now = new Date();
+        formData.timestamp = now;
+        formData.contractYear = getThaiFiscalYear(now, formData.contractYear);
+        formData.saya = formatPeriodLabel(formData.saya || 'งวดที่1');
+        formData.code = String(formData.code || '').trim();
+        formData.id_name = String(formData.id_name || '').trim();
 
-        let geoAddress = "ไม่ระบุพิกัด";
+        const keyParts = {
+            year: formData.contractYear,
+            period: formData.saya,
+            basin: formData.code,
+            station: formData.id_name
+        };
+        const inspectionFieldMap = {
+            yearField: 'contractYear',
+            periodField: 'saya',
+            basinField: 'code',
+            stationField: 'id_name'
+        };
+
+        const existingMatches = await findRecordsByCompositeKey(Inspection, inspectionFieldMap, keyParts);
+        const prevDoc = existingMatches[0] || null;
+
+        let hasExplicitExistingPhotos = false;
+        let parsedExistingPhotos = [];
+        if (typeof formData.existingPhotos === 'string') {
+            hasExplicitExistingPhotos = true;
+            if (formData.existingPhotos.trim() !== '') {
+                try { parsedExistingPhotos = JSON.parse(formData.existingPhotos); } catch (e) { parsedExistingPhotos = []; }
+            }
+        } else if (Array.isArray(formData.existingPhotos)) {
+            hasExplicitExistingPhotos = true;
+            parsedExistingPhotos = formData.existingPhotos;
+        }
+        delete formData.existingPhotos;
+
+        let geoAddress = (prevDoc && prevDoc.geoAddress) ? prevDoc.geoAddress : "ไม่ระบุพิกัด";
         if (formData.lat && formData.lon) {
             try {
                 const osmUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${formData.lat}&lon=${formData.lon}&zoom=18&addressdetails=1`;
                 const response = await axios.get(osmUrl, { headers: { 'User-Agent': 'MA_Inspection_App' }, timeout: 5000 });
                 if (response.data && response.data.display_name) geoAddress = response.data.display_name;
             } catch (e) { geoAddress = "หาที่อยู่ไม่เจอ"; }
+        } else if (prevDoc) {
+            formData.lat = prevDoc.lat || '';
+            formData.lon = prevDoc.lon || '';
         }
         formData.geoAddress = geoAddress;
 
@@ -1250,25 +1458,47 @@ app.post('/api/inspection', upload.array('photos', 10), async (req, res) => {
         
         const targetFolderId = await getTargetFolderId([yearFolder, term, basin, station]);
 
-        const photos = [];
+        const uploadedPhotos = [];
         if (req.files && req.files.length > 0) {
             for (const file of req.files) {
                 const uploaded = await uploadFileToFolder(file, targetFolderId);
-                if (uploaded) photos.push(uploaded);
+                if (uploaded) uploadedPhotos.push(uploaded);
             }
         }
-        
+
+        const basePhotos = hasExplicitExistingPhotos
+            ? (Array.isArray(parsedExistingPhotos) ? parsedExistingPhotos : [])
+            : (prevDoc && Array.isArray(prevDoc.photos) ? prevDoc.photos : []);
+        const photos = [...basePhotos, ...uploadedPhotos];
         formData.photos = photos;
+
         const inspectorInfo = await extractInspectorInfo(req);
         if (inspectorInfo.inspector_name) {
             formData.inspector_name = inspectorInfo.inspector_name;
             formData.inspector_username = inspectorInfo.inspector_username;
             formData.inspector_role = inspectorInfo.inspector_role;
+        } else if (prevDoc && prevDoc.inspector_name) {
+            formData.inspector_name = prevDoc.inspector_name;
+            formData.inspector_username = prevDoc.inspector_username || '';
+            formData.inspector_role = prevDoc.inspector_role || '';
         }
-        const newInspection = new Inspection(formData);
-        await newInspection.save();
+
+        const { doc: savedInspection, overwritten } = await upsertByCompositeKey(
+            Inspection,
+            inspectionFieldMap,
+            keyParts,
+            formData
+        );
         
-        res.status(200).json({ success: true, message: 'บันทึกข้อมูลสำเร็จ', photos });
+        res.status(200).json({
+            success: true,
+            overwritten,
+            message: overwritten
+                ? `อัปเดตทับข้อมูลเดิมสำเร็จ (ปี ${formData.contractYear} / ${formData.saya} / ${formData.code} / ${formData.id_name})`
+                : 'บันทึกข้อมูลสำเร็จ',
+            photos,
+            data: savedInspection
+        });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -1284,11 +1514,55 @@ const calibrationUploadFields = [
     { name: 'myFile7', maxCount: 1 }, { name: 'myFile8', maxCount: 1 }
 ];
 
+// ดึงข้อมูลสอบเทียบเดิมตามเงื่อนไข ปี >> งวด >> ลุ่ม >> สถานี
+app.get('/api/calibration/existing', checkApiAuth, async (req, res) => {
+    try {
+        const year = req.query.year || req.query.contractYear;
+        const period = req.query.period || req.query.myDataPeriod;
+        const basin = req.query.basin || req.query.myData0;
+        const station = req.query.station || req.query.myData1;
+
+        if (!year || !period || !basin || !station) {
+            return res.status(200).json({ success: true, exists: false, data: null });
+        }
+
+        const matched = await findRecordsByCompositeKey(
+            Calibration,
+            { yearField: 'contractYear', periodField: 'myDataPeriod', basinField: 'myData0', stationField: 'myData1' },
+            { year, period, basin, station }
+        );
+        const existing = matched[0] || null;
+        return res.status(200).json({ success: true, exists: Boolean(existing), data: existing });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+});
+
 app.post('/api/calibration', upload.fields(calibrationUploadFields), async (req, res) => {
     try {
         const formData = { ...req.body };
-        formData.timestamp = new Date();
-        formData.contractYear = getThaiFiscalYear(formData.timestamp, formData.contractYear);
+        const now = new Date();
+        formData.timestamp = now;
+        formData.contractYear = getThaiFiscalYear(now, formData.contractYear);
+        formData.myDataPeriod = formatPeriodLabel(formData.myDataPeriod || 'งวดที่1');
+        formData.myData0 = String(formData.myData0 || '').trim();
+        formData.myData1 = String(formData.myData1 || '').trim();
+
+        const calibFieldMap = {
+            yearField: 'contractYear',
+            periodField: 'myDataPeriod',
+            basinField: 'myData0',
+            stationField: 'myData1'
+        };
+        const keyParts = {
+            year: formData.contractYear,
+            period: formData.myDataPeriod,
+            basin: formData.myData0,
+            station: formData.myData1
+        };
+
+        const existingMatches = await findRecordsByCompositeKey(Calibration, calibFieldMap, keyParts);
+        const prevDoc = existingMatches[0] || null;
         
         const yearFolder = `ปีงบ_${formData.contractYear}`;
         const term = formData.myDataPeriod || 'ไม่ระบุงวด';
@@ -1301,11 +1575,19 @@ app.post('/api/calibration', upload.fields(calibrationUploadFields), async (req,
         
         await Promise.all(fileFields.map(async (field, index) => {
             const urlField = index === 0 ? 'myFileUrl' : `myFileUrl${index + 1}`;
+            const existingKey = `existing_${urlField}`;
+            const hasExplicitExisting = Object.prototype.hasOwnProperty.call(req.body, existingKey);
+            const explicitUrl = hasExplicitExisting ? String(req.body[existingKey] || '').trim() : '';
+            delete formData[existingKey];
             
             if (req.files && req.files[field] && req.files[field].length > 0) {
                 const file = req.files[field][0];
                 const uploaded = await uploadFileToFolder(file, targetFolderId);
-                formData[urlField] = uploaded ? uploaded.thumbnailUrl : '';
+                formData[urlField] = uploaded ? uploaded.thumbnailUrl : (hasExplicitExisting ? explicitUrl : (prevDoc && prevDoc[urlField] ? prevDoc[urlField] : ''));
+            } else if (hasExplicitExisting) {
+                formData[urlField] = explicitUrl;
+            } else if (prevDoc && prevDoc[urlField]) {
+                formData[urlField] = prevDoc[urlField];
             } else {
                 formData[urlField] = ''; 
             }
@@ -1316,11 +1598,27 @@ app.post('/api/calibration', upload.fields(calibrationUploadFields), async (req,
             formData.inspector_name = inspectorInfo.inspector_name;
             formData.inspector_username = inspectorInfo.inspector_username;
             formData.inspector_role = inspectorInfo.inspector_role;
+        } else if (prevDoc && prevDoc.inspector_name) {
+            formData.inspector_name = prevDoc.inspector_name;
+            formData.inspector_username = prevDoc.inspector_username || '';
+            formData.inspector_role = prevDoc.inspector_role || '';
         }
-        const newCalibration = new Calibration(formData);
-        await newCalibration.save();
+
+        const { doc: savedCalibration, overwritten } = await upsertByCompositeKey(
+            Calibration,
+            calibFieldMap,
+            keyParts,
+            formData
+        );
         
-        res.status(200).json({ success: true, message: 'บันทึกข้อมูลสำเร็จ' });
+        res.status(200).json({
+            success: true,
+            overwritten,
+            message: overwritten
+                ? `อัปเดตทับข้อมูลสอบเทียบเดิมสำเร็จ (ปี ${formData.contractYear} / ${formData.myDataPeriod} / ${formData.myData0} / ${formData.myData1})`
+                : 'บันทึกข้อมูลสอบเทียบสำเร็จ',
+            data: savedCalibration
+        });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -1328,7 +1626,13 @@ app.post('/api/calibration', upload.fields(calibrationUploadFields), async (req,
 
 app.get('/api/calibrations', checkApiAuth, async (req, res) => {
     try {
-        const data = await Calibration.find().sort({ timestamp: -1, createdAt: -1 }).lean();
+        const rawData = await Calibration.find().sort({ timestamp: -1, createdAt: -1 }).lean();
+        const data = deduplicateByCompositeKey(rawData, {
+            yearField: 'contractYear',
+            periodField: 'myDataPeriod',
+            basinField: 'myData0',
+            stationField: 'myData1'
+        });
         res.status(200).json({ success: true, data: data });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -1468,12 +1772,12 @@ app.get('/api/mam/equipment', checkApiAuth, async (req, res) => {
 
         let savedRecord = null;
         if (year && period) {
-            const formattedPeriod = formatPeriodLabel(period);
-            savedRecord = await EquipmentCheck.findOne({
-                contractYear: String(year).trim(),
-                period: { $in: [String(period).trim(), formattedPeriod, parsePeriodNumber(period)] },
-                station_code: { $in: [rawStation, normStation] }
-            }).sort({ timestamp: -1 }).lean();
+            const matchedEquip = await findRecordsByCompositeKey(
+                EquipmentCheck,
+                { yearField: 'contractYear', periodField: 'period', basinField: 'basin', stationField: 'station_code' },
+                { year, period, basin: basin || '', station: rawStation }
+            );
+            savedRecord = matchedEquip[0] || null;
         }
 
         res.status(200).json({
@@ -1564,11 +1868,12 @@ app.post('/api/mam/equipment-check', checkApiAuth, upload.any(), async (req, res
             }
         }
 
+        const cleanBasin = String(basin || '-').trim();
         const inspectorInfo = await extractInspectorInfo(req);
         const recordData = {
             contractYear: yearVal,
             period: periodLabel,
-            basin: basin || '-',
+            basin: cleanBasin,
             station_code: cleanStationCode,
             station_name: station_name || cleanStationCode,
             items: items,
@@ -1579,19 +1884,19 @@ app.post('/api/mam/equipment-check', checkApiAuth, upload.any(), async (req, res
             timestamp: now
         };
 
-        const saved = await EquipmentCheck.findOneAndUpdate(
-            {
-                contractYear: recordData.contractYear,
-                period: recordData.period,
-                station_code: recordData.station_code
-            },
-            recordData,
-            { upsert: true, new: true }
+        const { doc: saved, overwritten } = await upsertByCompositeKey(
+            EquipmentCheck,
+            { yearField: 'contractYear', periodField: 'period', basinField: 'basin', stationField: 'station_code' },
+            { year: recordData.contractYear, period: recordData.period, basin: recordData.basin, station: recordData.station_code },
+            recordData
         );
 
         res.status(200).json({
             success: true,
-            message: 'บันทึกผลการตรวจสอบอุปกรณ์ประจำสถานีเรียบร้อยแล้ว',
+            overwritten,
+            message: overwritten
+                ? `อัปเดตทับข้อมูลการตรวจสอบอุปกรณ์เดิมเรียบร้อยแล้ว (ปี ${recordData.contractYear} / ${recordData.period} / ${recordData.basin} / ${recordData.station_code})`
+                : 'บันทึกผลการตรวจสอบอุปกรณ์ประจำสถานีเรียบร้อยแล้ว',
             data: saved
         });
     } catch (error) {
@@ -1677,11 +1982,12 @@ app.get('/api/mam/tor-tasks', checkApiAuth, async (req, res) => {
             .sort((a, b) => String(a.task_key).localeCompare(String(b.task_key)));
         const extraTasks = cleanedRows.filter(r => r.task_type === 'extra');
 
-        const savedCheck = await TorCheck.findOne({
-            contractYear: contractYear,
-            period: { $in: [periodNum, periodLabel] },
-            station_id: { $in: [rawStation, normStation] }
-        }).sort({ timestamp: -1 }).lean();
+        const matchedTor = await findRecordsByCompositeKey(
+            TorCheck,
+            { yearField: 'contractYear', periodField: 'period', basinField: 'basin', stationField: 'station_id' },
+            { year: contractYear, period: periodNum, basin: basin || first.basin || '', station: rawStation }
+        );
+        const savedCheck = matchedTor[0] || null;
 
         res.status(200).json({
             success: true,
@@ -1775,11 +2081,11 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 4), async (r
         }
 
         // รวมรูปเดิมที่เคยอัปโหลดไว้ (ถ้ามี) กับรูปใหม่ — บังคับไม่เกิน 4 รูปตามลำดับแรกไปสุดท้าย
-        const prevDoc = await TorCheck.findOne({
-            contractYear: yearVal,
-            period: { $in: [periodNum, periodLabel] },
-            station_id: cleanStationId
-        }).lean();
+        const cleanBasin = String(basin || '-').trim();
+        const torFieldMap = { yearField: 'contractYear', periodField: 'period', basinField: 'basin', stationField: 'station_id' };
+        const torKeyParts = { year: yearVal, period: periodNum, basin: cleanBasin, station: cleanStationId };
+        const matchedPrevTor = await findRecordsByCompositeKey(TorCheck, torFieldMap, torKeyParts);
+        const prevDoc = matchedPrevTor[0] || null;
 
         const rawBasePhotos = hasExplicitExistingPhotos
             ? parsedExistingPhotos
@@ -1794,7 +2100,7 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 4), async (r
             : [];
         if (filesToUpload.length > 0) {
             const yearFolder = `ปีงบ_${yearVal}`;
-            const targetFolderId = await getTargetFolderId([yearFolder, periodLabel, basin || 'ไม่ระบุลุ่มน้ำ', cleanStationId]);
+            const targetFolderId = await getTargetFolderId([yearFolder, periodLabel, cleanBasin || 'ไม่ระบุลุ่มน้ำ', cleanStationId]);
             for (const file of filesToUpload) {
                 const uploaded = await uploadFileToFolder(file, targetFolderId);
                 if (uploaded) uploadedPhotos.push(uploaded);
@@ -1808,7 +2114,7 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 4), async (r
             contractYear: yearVal,
             period: periodNum,
             period_label: periodLabel,
-            basin: basin || '-',
+            basin: cleanBasin,
             station_id: cleanStationId,
             station_name: station_name || cleanStationId,
             mam_record_id: mam_record_id || '',
@@ -1826,19 +2132,19 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 4), async (r
             timestamp: now
         };
 
-        const saved = await TorCheck.findOneAndUpdate(
-            {
-                contractYear: recordData.contractYear,
-                period: { $in: [periodNum, periodLabel] },
-                station_id: recordData.station_id
-            },
-            recordData,
-            { upsert: true, new: true }
+        const { doc: saved, overwritten } = await upsertByCompositeKey(
+            TorCheck,
+            torFieldMap,
+            torKeyParts,
+            recordData
         );
 
         res.status(200).json({
             success: true,
-            message: 'บันทึกผลการตรวจรับงานตาม TOR พิกัด GPS และภาพถ่ายสถานีเรียบร้อยแล้ว',
+            overwritten,
+            message: overwritten
+                ? `อัปเดตทับข้อมูลตรวจรับงาน TOR เดิมเรียบร้อยแล้ว (ปี ${recordData.contractYear} / ${periodLabel} / ${recordData.basin} / ${recordData.station_id})`
+                : 'บันทึกผลการตรวจรับงานตาม TOR พิกัด GPS และภาพถ่ายสถานีเรียบร้อยแล้ว',
             data: saved,
             photos: finalPhotos
         });
@@ -1857,16 +2163,24 @@ app.get('/api/mam/report/equipment', checkApiAuth, async (req, res) => {
 
         if (year && year !== 'all' && year !== 'ALL') query.contractYear = String(year).trim();
         if (period && period !== 'all' && period !== 'ALL') {
-            const pLabel = formatPeriodLabel(period);
-            query.period = { $in: [String(period).trim(), pLabel, parsePeriodNumber(period)] };
+            query.period = buildPeriodRegex(period);
         }
-        if (basin && basin !== 'all' && basin !== 'ALL') query.basin = basin;
+        if (basin && basin !== 'all' && basin !== 'ALL') {
+            const aliases = getBasinAliases(basin);
+            query.basin = aliases.length > 1 ? { $in: aliases } : basin;
+        }
         if (station && station.trim() !== '' && station.toLowerCase() !== 'all') {
             const stReg = buildStationCodeRegex(station);
             if (stReg) query.station_code = stReg;
         }
 
-        const data = await EquipmentCheck.find(query).sort({ timestamp: -1 }).lean();
+        const rawData = await EquipmentCheck.find(query).sort({ timestamp: -1, createdAt: -1 }).lean();
+        const data = deduplicateByCompositeKey(rawData, {
+            yearField: 'contractYear',
+            periodField: 'period',
+            basinField: 'basin',
+            stationField: 'station_code'
+        });
         res.status(200).json({ success: true, count: data.length, data });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -1883,17 +2197,24 @@ app.get('/api/mam/report/tor', checkApiAuth, async (req, res) => {
 
         if (year && year !== 'all' && year !== 'ALL') query.contractYear = String(year).trim();
         if (period && period !== 'all' && period !== 'ALL') {
-            const pNum = parsePeriodNumber(period);
-            const pLabel = formatPeriodLabel(period);
-            query.period = { $in: [pNum, pLabel] };
+            query.period = buildPeriodRegex(period);
         }
-        if (basin && basin !== 'all' && basin !== 'ALL') query.basin = basin;
+        if (basin && basin !== 'all' && basin !== 'ALL') {
+            const aliases = getBasinAliases(basin);
+            query.basin = aliases.length > 1 ? { $in: aliases } : basin;
+        }
         if (station && station.trim() !== '' && station.toLowerCase() !== 'all') {
             const stReg = buildStationCodeRegex(station);
             if (stReg) query.station_id = stReg;
         }
 
-        const data = await TorCheck.find(query).sort({ timestamp: -1 }).lean();
+        const rawData = await TorCheck.find(query).sort({ timestamp: -1, createdAt: -1 }).lean();
+        const data = deduplicateByCompositeKey(rawData, {
+            yearField: 'contractYear',
+            periodField: 'period',
+            basinField: 'basin',
+            stationField: 'station_id'
+        });
         res.status(200).json({ success: true, count: data.length, data });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -1987,12 +2308,17 @@ app.get('/api/report/pdf', async (req, res) => {
 
         const [{ unifiedList, torList, equipList }, rawCalibData, mamEquipments, basinStats] = await Promise.all([
             buildUnifiedInspections({ year, term, basin, station }),
-            Calibration.find(calibQuery).lean(),
+            Calibration.find(calibQuery).sort({ timestamp: -1, createdAt: -1 }).lean(),
             MamEquipment.find(mamEquipQuery).lean(),
             getSummaryBasinStats({ year, term, basin, station })
         ]);
 
-        let calibrationData = rawCalibData;
+        let calibrationData = deduplicateByCompositeKey(rawCalibData, {
+            yearField: 'contractYear',
+            periodField: 'myDataPeriod',
+            basinField: 'myData0',
+            stationField: 'myData1'
+        });
         if (year !== 'all' && year !== 'ALL') {
             calibrationData = calibrationData.filter(item => getThaiFiscalYear(item.timestamp || item.createdAt, item.contractYear) === String(year));
         }
@@ -2054,11 +2380,23 @@ app.post('/webhook/update-station', async (req, res) => {
         const payload = { 
             ...req.body, 
             timestamp: now,
-            contractYear: getThaiFiscalYear(now, req.body.contractYear)
+            contractYear: getThaiFiscalYear(now, req.body.contractYear),
+            saya: formatPeriodLabel(req.body.saya || req.body.period || 'งวดที่1'),
+            code: String(req.body.code || req.body.basin || '').trim(),
+            id_name: String(req.body.id_name || req.body.station_id || req.body.station_code || '').trim()
         };
-        const newRecord = new Inspection(payload);
-        await newRecord.save();
-        res.status(200).json({ success: true, message: 'Webhook received and processed' });
+        const { doc: savedRecord, overwritten } = await upsertByCompositeKey(
+            Inspection,
+            { yearField: 'contractYear', periodField: 'saya', basinField: 'code', stationField: 'id_name' },
+            { year: payload.contractYear, period: payload.saya, basin: payload.code, station: payload.id_name },
+            payload
+        );
+        res.status(200).json({
+            success: true,
+            overwritten,
+            message: overwritten ? 'Webhook received and overwritten existing record' : 'Webhook received and processed',
+            data: savedRecord
+        });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
