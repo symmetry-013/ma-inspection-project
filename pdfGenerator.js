@@ -157,7 +157,8 @@ function isBrokenValue(val) {
     return v === 'false' || v === 'o' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
 }
 
-// แปลงวันที่ติดตั้ง (install_date) เป็น timestamp (ms) รองรับทั้ง พ.ศ. และ ค.ศ.
+// แปลงวันที่ติดตั้ง (install_date) เป็น timestamp ระดับวันที่ (ms) รองรับทั้ง พ.ศ. และ ค.ศ.
+// เปรียบเทียบระดับวัน (YYYY-MM-DD) เพื่อไม่ให้อุปกรณ์คู่ที่ติดตั้งวันเดียวกันแต่ต่างเวลาถูกตัดออกจากกัน
 function parseInstallDateMs(dateVal) {
     if (!dateVal) return -1;
     const s = String(dateVal).trim();
@@ -165,34 +166,30 @@ function parseInstallDateMs(dateVal) {
 
     const toCeYear = (y) => (y >= 2400 ? y - 543 : y);
 
-    // 1. YYYY-MM-DD หรือ YYYY/MM/DD (พร้อมเวลาถ้ามี)
-    let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    // 1. YYYY-MM-DD หรือ YYYY/MM/DD
+    let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
     if (m) {
         const yr = toCeYear(parseInt(m[1], 10));
         const mo = parseInt(m[2], 10) - 1;
         const dy = parseInt(m[3], 10);
-        const hh = m[4] ? parseInt(m[4], 10) : 0;
-        const mm = m[5] ? parseInt(m[5], 10) : 0;
-        const ss = m[6] ? parseInt(m[6], 10) : 0;
-        const dt = Date.UTC(yr, mo, dy, hh, mm, ss);
+        const dt = Date.UTC(yr, mo, dy);
         return Number.isFinite(dt) ? dt : -1;
     }
 
-    // 2. DD/MM/YYYY หรือ DD-MM-YYYY (พร้อมเวลาถ้ามี)
-    m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    // 2. DD/MM/YYYY หรือ DD-MM-YYYY
+    m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
     if (m) {
         const dy = parseInt(m[1], 10);
         const mo = parseInt(m[2], 10) - 1;
         const yr = toCeYear(parseInt(m[3], 10));
-        const hh = m[4] ? parseInt(m[4], 10) : 0;
-        const mm = m[5] ? parseInt(m[5], 10) : 0;
-        const ss = m[6] ? parseInt(m[6], 10) : 0;
-        const dt = Date.UTC(yr, mo, dy, hh, mm, ss);
+        const dt = Date.UTC(yr, mo, dy);
         return Number.isFinite(dt) ? dt : -1;
     }
 
     const parsed = Date.parse(s);
-    return Number.isFinite(parsed) ? parsed : -1;
+    if (!Number.isFinite(parsed)) return -1;
+    const d = new Date(parsed);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
 // จัดหมวดหมู่อุปกรณ์ MAM เข้าสู่ 10 หมวดหลัก (ตรงกับ mam_equipment.html)
@@ -443,6 +440,18 @@ function evaluateStationMatrix(item, equipDoc, torDoc, stMamBase = []) {
     const hasBrokenInGroup = (groupId) => latestMamItems.some(it => classifyEquipmentGroup(it) === groupId && isEquipItemBroken(it));
     const hasBrokenMatching = (pred) => latestMamItems.some(it => pred(it) && isEquipItemBroken(it));
 
+    // อุปกรณ์ที่มีตัวสำรอง (Modem, Power Supply): หากมี 2 ตัวขึ้นไปและใช้งานได้อย่างน้อย 1 ตัว (ไม่เสียทั้งหมด) ถือว่าพร้อมใช้งาน
+    const isRedundantGroupOk = (groupId) => {
+        const grpItems = latestMamItems.filter(it => classifyEquipmentGroup(it) === groupId);
+        if (grpItems.length === 0) return true;
+        return grpItems.some(it => !isEquipItemBroken(it));
+    };
+    const isLegacyPairOk = (v1, v2) => {
+        const present = [v1, v2].filter(v => v !== undefined && v !== null && String(v).trim() !== '' && String(v).trim().toUpperCase() !== 'N/A');
+        if (present.length === 0) return true;
+        return present.some(v => !isBrokenValue(v));
+    };
+
     // 1. ความสะอาด
     const cleanOk = !isBroken('clean');
 
@@ -460,17 +469,20 @@ function evaluateStationMatrix(item, equipDoc, torDoc, stMamBase = []) {
         ? !hasBrokenInGroup('rtu')
         : !['sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc'].some(isBroken);
 
-    // 6. Modem (หากสถานีเป็น RTU T-Box รุ่น LT2 ที่ใช้งานได้ ถือว่า Modem ใช้งานได้เสมอ แม้ไม่มี Modem ยี่ห้ออื่นหรือ Modem ยี่ห้ออื่นชำรุด)
+    // 6. Modem:
+    // - หากสถานีเป็น RTU T-Box รุ่น LT2 ที่ใช้งานได้ ถือว่า Modem พร้อมใช้งานเสมอ
+    // - หากมี Modem >= 2 ตัว (อ้างอิงตามวันที่ติดตั้งล่าสุด) และใช้งานได้อย่างน้อย 1 ตัว (ไม่เสียทั้งหมด) ถือว่าพร้อมใช้งาน
     const modemOk = isTboxLt2Ok
         ? true
         : (hasLatestItems
-            ? !hasBrokenInGroup('modem')
-            : (!(isBroken('sta_m1') && isBroken('sta_m2')) && !(isBroken('sta_m1') && !item.sta_m2)));
+            ? isRedundantGroupOk('modem')
+            : isLegacyPairOk(item.sta_m1, item.sta_m2));
 
-    // 7. PowerSupply
+    // 7. PowerSupply:
+    // - หากมี Power Supply >= 2 ตัว (อ้างอิงตามวันที่ติดตั้งล่าสุด) และใช้งานได้อย่างน้อย 1 ตัว (ไม่เสียทั้งหมด) ถือว่าพร้อมใช้งาน
     const powerSupplyOk = hasLatestItems
-        ? !hasBrokenInGroup('power_supply')
-        : (!(isBroken('sta_p1') && isBroken('sta_p2')) && !(isBroken('sta_p1') && !item.sta_p2));
+        ? isRedundantGroupOk('power_supply')
+        : isLegacyPairOk(item.sta_p1, item.sta_p2);
 
     // 8. กล้อง CCTV
     const cctvOk = hasLatestItems
@@ -525,12 +537,13 @@ function evaluateStationMatrix(item, equipDoc, torDoc, stMamBase = []) {
         : !extraEvals.some(ev => isBrokenValue(ev.result));
 
     // 0. พร้อมใช้งาน (ใช้ร่วมกันทั้งหน้า 3 "รายงานสรุปสถานีโทรมาตร" และหน้า 4 "ตารางสรุปรายละเอียดสภาพสถานีและอุปกรณ์ที่ชำรุด")
-    // เงื่อนไขใหม่:
+    // เงื่อนไข:
     // - สถานีวัดน้ำ+น้ำฝน (WL,R) และสถานีวัดน้ำ (WL): ยกเว้น Data Logger, CCTV, เครื่องวัดน้ำฝน และหมวดอื่นๆ
     // - สถานีวัดน้ำฝนอย่างเดียว (R): ยกเว้น Data Logger, CCTV และหมวดอื่นๆ (ตรวจสอบเครื่องวัดน้ำฝน)
-    // - คัดเฉพาะอุปกรณ์ที่ติดตั้งล่าสุดตามเวลาติดตั้ง (install_date)
-    // - หากสถานีใช้ RTU T-Box รุ่น LT2 ที่ใช้งานได้ ถือว่า Modem ใช้งานได้ (ข้ามการตรวจ Modem ยี่ห้ออื่นที่ชำรุด/ไม่พบ)
-    // - อุปกรณ์ที่ไม่ได้ยกเว้นตัวใดตัวหนึ่งชำรุด -> พร้อมใช้งาน = false (ใช้ไม่ได้)
+    // - คัดเฉพาะอุปกรณ์ที่ติดตั้งล่าสุดตามวันที่ติดตั้ง (install_date)
+    // - หากสถานีใช้ RTU T-Box รุ่น LT2 ที่ใช้งานได้ ถือว่า Modem พร้อมใช้งานเสมอ
+    // - หาก Modem หรือ Power Supply มี 2 ตัวขึ้นไป และใช้งานได้อย่างน้อย 1 ตัว (ไม่เสียทั้งหมด) ถือว่าอุปกรณ์นั้นพร้อมใช้งาน
+    // - อุปกรณ์บังคับหมวดอื่นตัวใดตัวหนึ่งชำรุด -> พร้อมใช้งาน = false (ใช้ไม่ได้)
     const exemptGroups = new Set(['data_logger', 'cctv', 'other']);
     if (sensorFlags.hasWL) {
         // สถานี WL,R และ WL: ยกเว้นเครื่องวัดน้ำฝนด้วย
@@ -541,14 +554,14 @@ function evaluateStationMatrix(item, equipDoc, torDoc, stMamBase = []) {
         exemptGroups.add('rain_sensor');
     }
 
-    let isSystemBroken = false;
-    if (!powerOk) isSystemBroken = true;
+    let isSystemBroken = !powerOk || !modemOk || !powerSupplyOk;
 
     if (hasLatestItems) {
         for (const eq of latestMamItems) {
             const grp = classifyEquipmentGroup(eq);
             if (exemptGroups.has(grp)) continue;
-            if (grp === 'modem' && isTboxLt2Ok) continue;
+            // Modem และ Power Supply ประเมินด้วยเงื่อนไขสำรอง (>=2 ตัว ใช้ได้อย่างน้อย 1 ตัว) และ RTU LT2 เรียบร้อยแล้วด้านบน
+            if (grp === 'modem' || grp === 'power_supply') continue;
             if (isEquipItemBroken(eq)) {
                 isSystemBroken = true;
                 break;
@@ -561,8 +574,6 @@ function evaluateStationMatrix(item, equipDoc, torDoc, stMamBase = []) {
         else if (sensorFlags.hasR) requiredKeys.push('sta_r');
 
         if (requiredKeys.some(key => isBroken(key))) isSystemBroken = true;
-        if (!isTboxLt2Ok && (isBroken('sta_m1') || isBroken('sta_m2'))) isSystemBroken = true;
-        if (isBroken('sta_p1') || isBroken('sta_p2')) isSystemBroken = true;
     }
 
     const readyOk = !isSystemBroken;

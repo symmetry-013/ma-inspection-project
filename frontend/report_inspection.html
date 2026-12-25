@@ -236,7 +236,7 @@
             return v === 'false' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
         };
 
-        // เงื่อนไขเดิม 100% ในการประเมินสถานะสถานีและรายการชำรุด
+        // ใช้เกณฑ์ประเมินความพร้อมใช้งานมาตรฐานกลางจาก constants.js ให้ตรงกับ report_summary.html, defects.html และ PDF 100%
         function evaluateStationRecord(item) {
             const eqMap = (typeof equipmentMap !== 'undefined') ? equipmentMap : {
                 clean: "ความสะอาด", pai: "ป้ายสถานี", power: "ระบบไฟฟ้า", power1: "หลอดไฟ",
@@ -249,12 +249,25 @@
                 sta1: "แผ่นวัดน้ำ(บวก)", sta2: "แผ่นวัดน้ำ(ลบ)", pole2: "เสาวัดน้ำ"
             };
 
+            const mx = (typeof evaluateStationReadinessMatrix === 'function')
+                ? evaluateStationReadinessMatrix(item)
+                : null;
+            const flags = (mx && mx.sensorFlags)
+                ? mx.sensorFlags
+                : (typeof getStationSensorFlags === 'function' ? getStationSensorFlags(item.id_name || '') : { hasWL: true, hasR: true });
+
             const brokenList = [];
             const statusGrid = [];
 
             Object.keys(eqMap).forEach(key => {
-                const broken = isBrokenValue(item[key]);
-                if (broken) brokenList.push(eqMap[key]);
+                if (!flags.hasWL && ['wl', 'wl1', 'sta_wl', 'sta_wl1', 'sta_wl2'].includes(key)) return;
+                if (!flags.hasR && ['r', 'sta_r'].includes(key)) return;
+                let broken = isBrokenValue(item[key]);
+                if (mx && Array.isArray(mx.latestMamItems) && mx.latestMamItems.length > 0) {
+                    if (key === 'sta_m1' || key === 'sta_m2') broken = !mx.modemOk;
+                    else if (key === 'sta_p1' || key === 'sta_p2') broken = !mx.powerSupplyOk;
+                }
+                if (broken && !brokenList.includes(eqMap[key])) brokenList.push(eqMap[key]);
                 statusGrid.push({
                     key,
                     label: eqMap[key],
@@ -262,20 +275,19 @@
                 });
             });
 
-            let isSystemBroken = false;
-            const groupA = [
-                'power', 'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc',
-                'sta_cctv1', 'sta_cctv2', 'sta_r', 'sta_s', 'sta_wl', 'sta_tro',
-                'sta_gass', 'sta_wl2', 'sta_saling', 'sta_wl1'
-            ];
-            if (groupA.some(key => isBrokenValue(item[key]))) {
-                isSystemBroken = true;
+            // เสริมรายการชำรุดจากอุปกรณ์ติดตั้งล่าสุดใน MAM (อ้างอิงตาม install_date ล่าสุด)
+            if (mx && Array.isArray(mx.latestMamItems) && mx.latestMamItems.length > 0) {
+                mx.latestMamItems.forEach(m => {
+                    if (typeof isEquipItemBroken === 'function' && isEquipItemBroken(m)) {
+                        if (m.category && !brokenList.includes(m.category)) brokenList.push(m.category);
+                    }
+                });
             }
-            if (isBrokenValue(item.sta_m1) && isBrokenValue(item.sta_m2)) isSystemBroken = true;
-            if (isBrokenValue(item.sta_p1) && isBrokenValue(item.sta_p2)) isSystemBroken = true;
 
-            const cleanRaw = (item.clean === null || item.clean === undefined) ? 'true' : String(item.clean).trim().toLowerCase();
-            const isCleanPass = !(item.clean === false || cleanRaw === 'false' || cleanRaw === 'ไม่ผ่าน' || cleanRaw === 'ชำรุด' || cleanRaw === '0');
+            const isSystemBroken = mx ? mx.isSystemBroken : false;
+            const isCleanPass = mx
+                ? mx.cleanOk
+                : !isBrokenValue(item.clean);
 
             return {
                 isSystemBroken,

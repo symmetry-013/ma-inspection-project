@@ -283,167 +283,17 @@
             return String(str || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
         };
 
-        const isBrokenValue = (val) => {
-            if (val === false) return true;
-            if (val === true || val === null || val === undefined) return false;
-            const v = String(val).trim().toLowerCase();
-            return v === 'false' || v === 'o' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
-        };
-
-        function parseInstallDateMs(dateVal) {
-            if (!dateVal) return -1;
-            const s = String(dateVal).trim();
-            if (!s || s === '-' || s.toLowerCase() === 'null' || s.toLowerCase() === 'n/a') return -1;
-            const toCeYear = (y) => (y >= 2400 ? y - 543 : y);
-            let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
-            if (m) {
-                const dt = Date.UTC(toCeYear(parseInt(m[1], 10)), parseInt(m[2], 10) - 1, parseInt(m[3], 10), m[4] ? parseInt(m[4], 10) : 0, m[5] ? parseInt(m[5], 10) : 0, m[6] ? parseInt(m[6], 10) : 0);
-                return Number.isFinite(dt) ? dt : -1;
-            }
-            m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
-            if (m) {
-                const dt = Date.UTC(toCeYear(parseInt(m[3], 10)), parseInt(m[2], 10) - 1, parseInt(m[1], 10), m[4] ? parseInt(m[4], 10) : 0, m[5] ? parseInt(m[5], 10) : 0, m[6] ? parseInt(m[6], 10) : 0);
-                return Number.isFinite(dt) ? dt : -1;
-            }
-            const parsed = Date.parse(s);
-            return Number.isFinite(parsed) ? parsed : -1;
-        }
-
-        function classifyEquipmentGroup(item) {
-            const rawCat = String((item && item.category) || '').trim();
-            const fallbackText = (!rawCat || rawCat === '-')
-                ? `${(item && item.brand) || ''} ${(item && item.model) || ''}`.trim()
-                : rawCat;
-            const text = fallbackText.toLowerCase();
-            if (!text) return 'other';
-            if (/\brtu\b/i.test(text) || text.includes('rtu ') || /\bplc\b/i.test(text) ||
-                ['cpu module', 'ai module', 'di module', 'do module', 'i/o module', 'gprs module', 'power module'].some(k => text.includes(k))) return 'rtu';
-            if (['น้ำฝน', 'ปริมาณฝน', 'rain', 'tipping'].some(k => text.includes(k))) return 'rain_sensor';
-            const isStaffGauge = text.includes('เสาวัด') || text.includes('แผ่นวัด');
-            if (!isStaffGauge && ['เครื่องวัดระดับน้ำ', 'เครื่องวัดปริมาณน้ำ', 'เครื่องวัดคุณภาพน้ำ', 'เครื่องวัดน้ำ', 'water level', 'water quality', 'flow', 'discharge', 'radar', 'bubble', 'ultrasonic', 'adcp'].some(k => text.includes(k))) return 'water_sensor';
-            if (['edge/gprs', 'modem', 'router', 'โมเด็ม', 'gprs', 'aircard'].some(k => text.includes(k)) || /\b(4g|5g|gsm)\b/i.test(text)) return 'modem';
-            if (['powersupply', 'power supply', 'solar', 'charger', 'โซลาร์', 'โซล่า', 'แหล่งจ่ายไฟ', 'เพาเวอร์ซัพพลาย', 'จ่ายไฟ'].some(k => text.includes(k)) || /\b(ups|psu)\b/i.test(text)) return 'power_supply';
-            if (['data logger', 'datalogger', 'logger', 'บันทึกข้อมูล'].some(k => text.includes(k))) return 'data_logger';
-            if (['battery', 'แบต', 'แบตเตอรี่'].some(k => text.includes(k))) return 'battery';
-            if (['cctv', 'กล้อง', 'camera', 'ip cam'].some(k => text.includes(k)) || /\bnvr\b/i.test(text)) return 'cctv';
-            if (['ท่อลม', 'สลิง', 'สายสลิง', 'sling', 'air tube', 'air pipe', 'ท่ออากาศ'].some(k => text.includes(k))) return 'air_sling';
-            return 'other';
-        }
-
-        function isEquipItemBroken(it) {
-            if (!it) return false;
-            const raw = (it.inspected_status !== undefined && it.inspected_status !== '') ? it.inspected_status : it.mam_status;
-            return isBrokenValue(raw);
-        }
-
-        function filterLatestInstalledEquipment(itemsList) {
-            if (!Array.isArray(itemsList) || itemsList.length === 0) return [];
-            const byCategory = new Map();
-            itemsList.filter(Boolean).forEach(it => {
-                const catKey = String(it.category || '').trim().toLowerCase().replace(/\s+/g, '') || '__unknown__';
-                if (!byCategory.has(catKey)) byCategory.set(catKey, []);
-                byCategory.get(catKey).push(it);
-            });
-            const latestOnly = [];
-            byCategory.forEach(groupItems => {
-                if (groupItems.length <= 1) { latestOnly.push(...groupItems); return; }
-                let maxTs = -1;
-                groupItems.forEach(it => { const ts = parseInstallDateMs(it.install_date); if (ts > maxTs) maxTs = ts; });
-                if (maxTs > 0) {
-                    groupItems.forEach(it => { if (parseInstallDateMs(it.install_date) === maxTs) latestOnly.push(it); });
-                } else {
-                    latestOnly.push(...groupItems);
-                }
-            });
-            return latestOnly;
-        }
-
-        function hasWorkingTboxLt2(latestItems) {
-            if (!Array.isArray(latestItems) || latestItems.length === 0) return false;
-            return latestItems.some(it => {
-                if (!it) return false;
-                const grp = classifyEquipmentGroup(it);
-                const text = `${it.category || ''} ${it.brand || ''} ${it.model || ''}`.toLowerCase();
-                const isLt2 = /\blt[\s\-_]?2\b/i.test(text) || text.includes('lt2');
-                const isTboxOrRtu = /t[\s\-_]?box/i.test(text) || grp === 'rtu';
-                if (!isLt2 || !isTboxOrRtu) return false;
-                return !isEquipItemBroken(it);
-            });
-        }
-
-        // ประเมินเมทริกซ์ 17 ช่อง (ตรงกับหน้า 3-4 ของ PDF: คัดเฉพาะอุปกรณ์ติดตั้งล่าสุด, ยกเว้นตามประเภทสถานี, และรองรับ RTU T-Box LT2)
+        // ประเมินเมทริกซ์ 17 ช่อง (ใช้ฟังก์ชันกลางจาก constants.js ให้ตรงกับ PDF หน้า 3-4, report_inspection.html และ defects.html 100%)
         function evaluateStationMatrix(item) {
-            const isBroken = (k) => isBrokenValue(item[k]);
-            const mamItems = Array.isArray(item.mam_items) ? item.mam_items : [];
-            const latestMamItems = filterLatestInstalledEquipment(mamItems);
-            const hasLatestItems = latestMamItems.length > 0;
-            const isTboxLt2Ok = hasWorkingTboxLt2(latestMamItems);
-            const hasBrokenInGroup = (gid) => latestMamItems.some(it => classifyEquipmentGroup(it) === gid && isEquipItemBroken(it));
-            const hasBrokenMatching = (pred) => latestMamItems.some(it => pred(it) && isEquipItemBroken(it));
-
-            const sensorFlags = typeof getStationSensorFlags === 'function'
-                ? getStationSensorFlags(item.id_name || '')
-                : { type: 'WL,R', hasWL: true, hasR: true, isSpecial: false };
-
-            const cleanOk = !isBroken('clean');
-            const calibWlCol = sensorFlags.hasWL ? (!isBroken('wl') && !isBroken('wl1')) : null;
-            const calibRCol = sensorFlags.hasR ? !isBroken('r') : null;
-            const calibWlOk = calibWlCol !== false;
-            const calibROk = calibRCol !== false;
-
-            const powerOk = !isBroken('power');
-            const rtuOk = hasLatestItems ? !hasBrokenInGroup('rtu') : !['sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc'].some(isBroken);
-            const modemOk = isTboxLt2Ok ? true : (hasLatestItems ? !hasBrokenInGroup('modem') : (!(isBroken('sta_m1') && isBroken('sta_m2')) && !(isBroken('sta_m1') && !item.sta_m2)));
-            const powerSupplyOk = hasLatestItems ? !hasBrokenInGroup('power_supply') : (!(isBroken('sta_p1') && isBroken('sta_p2')) && !(isBroken('sta_p1') && !item.sta_p2));
-            const cctvOk = hasLatestItems ? !hasBrokenInGroup('cctv') : (!isBroken('sta_cctv1') && !isBroken('sta_cctv2'));
-            const rainCol = sensorFlags.hasR ? (hasLatestItems ? !hasBrokenInGroup('rain_sensor') : !isBroken('sta_r')) : null;
-            const wlSensorCol = sensorFlags.hasWL ? (hasLatestItems ? !hasBrokenInGroup('water_sensor') : (!isBroken('sta_wl') && !isBroken('sta_wl1') && !isBroken('sta_wl2'))) : null;
-            const airTubeOk = hasLatestItems ? !hasBrokenMatching(it => String(it.category || '').toLowerCase().includes('ท่อลม') || String(it.category || '').toLowerCase().includes('air tube') || String(it.category || '').toLowerCase().includes('air pipe')) : !isBroken('sta_tro');
-            const slingOk = hasLatestItems ? !hasBrokenMatching(it => String(it.category || '').toLowerCase().includes('สลิง') || String(it.category || '').toLowerCase().includes('sling')) : !isBroken('sta_saling');
-            const batteryOk = hasLatestItems ? !hasBrokenInGroup('battery') : !isBroken('b2');
-
-            const infoOk = !(item.has_wrong_info === true || mamItems.some(it => String(it.inspected_status || '').trim() === 'แก้ไขข้อมูล' || it.is_wrong_info === true));
-            const noMissingOk = !(item.has_missing_equip === true || mamItems.some(it => it && (it.is_added_missing === true || ['หายไป', 'สูญหาย'].includes(String(it.inspected_status || '').trim()))));
-            const extraEvals = Array.isArray(item.extra_evaluations) ? item.extra_evaluations : (Array.isArray(item.tor_evaluations) ? item.tor_evaluations.filter(e => e.task_type === 'extra') : []);
-            const extraOk = item.extra_tasks_ok !== undefined ? Boolean(item.extra_tasks_ok) : !extraEvals.some(ev => isBrokenValue(ev.result));
-
-            // พร้อมใช้งาน (ใช้เงื่อนไขเดียวกับ PDF หน้า 3 และหน้า 4)
-            const exemptGroups = new Set(['data_logger', 'cctv', 'other']);
-            if (sensorFlags.hasWL) {
-                exemptGroups.add('rain_sensor');
-            } else if (!sensorFlags.hasR) {
-                exemptGroups.add('water_sensor');
-                exemptGroups.add('rain_sensor');
+            if (typeof evaluateStationReadinessMatrix === 'function') {
+                return evaluateStationReadinessMatrix(item);
             }
-
-            let isSystemBroken = !powerOk;
-            if (hasLatestItems) {
-                for (const eq of latestMamItems) {
-                    const grp = classifyEquipmentGroup(eq);
-                    if (exemptGroups.has(grp)) continue;
-                    if (grp === 'modem' && isTboxLt2Ok) continue;
-                    if (isEquipItemBroken(eq)) { isSystemBroken = true; break; }
-                }
-            } else {
-                const requiredKeys = ['power', 'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'b2', 'sta_tro', 'sta_saling'];
-                if (sensorFlags.hasWL) requiredKeys.push('sta_wl', 'sta_wl1', 'sta_wl2');
-                else if (sensorFlags.hasR) requiredKeys.push('sta_r');
-                if (requiredKeys.some(isBroken)) isSystemBroken = true;
-                if (!isTboxLt2Ok && (isBroken('sta_m1') || isBroken('sta_m2'))) isSystemBroken = true;
-                if (isBroken('sta_p1') || isBroken('sta_p2')) isSystemBroken = true;
-            }
-            const readyOk = !isSystemBroken;
-
             return {
-                sensorFlags,
-                readyOk,
-                cleanOk,
-                calibPassOk: calibWlOk && calibROk,
-                columns: [
-                    readyOk, cleanOk, calibWlCol, calibRCol, powerOk, rtuOk, modemOk,
-                    powerSupplyOk, cctvOk, rainCol, wlSensorCol, airTubeOk, slingOk,
-                    batteryOk, infoOk, noMissingOk, extraOk
-                ]
+                sensorFlags: { type: 'WL,R', hasWL: true, hasR: true, isSpecial: false },
+                readyOk: true,
+                cleanOk: true,
+                calibPassOk: true,
+                columns: Array(17).fill(true)
             };
         }
 

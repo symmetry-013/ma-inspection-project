@@ -233,13 +233,15 @@
         };
 
         // =========================================================================
-        // เงื่อนไขเดิม 100% ในการตรวจสอบค่าชำรุด และประเมินว่าสถานี "ใช้ได้" หรือ "ใช้ไม่ได้"
+        // ใช้เกณฑ์ประเมินความพร้อมใช้งานมาตรฐานกลางจาก constants.js ให้ตรงกับ report_summary.html และ PDF 100%
+        // (วันติดตั้งล่าสุด + RTU LT2 + Modem/PowerSupply สำรอง >=2 ตัวใช้ได้อย่างน้อย 1 ตัวถือว่าพร้อมใช้งาน)
         // =========================================================================
         const isBrokenValue = (val) => {
+            if (typeof isStatusBrokenValue === 'function') return isStatusBrokenValue(val);
             if (val === false) return true;
             if (val === true || val === null || val === undefined) return false;
             const v = String(val).trim().toLowerCase();
-            return v === 'false' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
+            return v === 'false' || v === 'o' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
         };
 
         function analyzeStationDefects(item) {
@@ -254,31 +256,34 @@
                 sta1: "แผ่นวัดน้ำ(บวก)", sta2: "แผ่นวัดน้ำ(ลบ)", pole2: "เสาวัดน้ำ"
             };
 
+            const mx = (typeof evaluateStationReadinessMatrix === 'function')
+                ? evaluateStationReadinessMatrix(item)
+                : null;
+            const flags = (mx && mx.sensorFlags)
+                ? mx.sensorFlags
+                : (typeof getStationSensorFlags === 'function' ? getStationSensorFlags(item.id_name || '') : { hasWL: true, hasR: true });
+
             const brokenList = [];
-            Object.keys(eqMap).forEach(key => {
-                if (isBrokenValue(item[key])) {
-                    brokenList.push(eqMap[key]);
-                }
-            });
+            const addBroken = (label) => {
+                const s = String(label || '').trim();
+                if (s && !brokenList.includes(s)) brokenList.push(s);
+            };
 
-            // เงื่อนไขเดิมในการตัดสินว่าสถานี "ใช้ไม่ได้" (System Broken)
-            let isSystemBroken = false;
-            const groupA = [
-                'power', 'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc',
-                'sta_cctv1', 'sta_cctv2', 'sta_r', 'sta_s', 'sta_wl', 'sta_tro',
-                'sta_gass', 'sta_wl2', 'sta_saling', 'sta_wl1'
-            ];
-            if (groupA.some(key => isBrokenValue(item[key]))) {
-                isSystemBroken = true;
-            }
-            if (isBrokenValue(item.sta_m1) && isBrokenValue(item.sta_m2)) isSystemBroken = true;
-            if (isBrokenValue(item.sta_p1) && isBrokenValue(item.sta_p2)) isSystemBroken = true;
+            const latestMamItems = (mx && Array.isArray(mx.latestMamItems))
+                ? mx.latestMamItems
+                : (Array.isArray(item.mam_items) ? item.mam_items : []);
 
-            // ดึงรายละเอียดอุปกรณ์ MAM ที่ชำรุด (ถ้ามี)
+            // ดึงรายละเอียดอุปกรณ์ MAM ที่ชำรุด (อ้างอิงเฉพาะอุปกรณ์ที่ติดตั้งล่าสุดตาม install_date)
             const mamBrokenDetails = [];
-            if (Array.isArray(item.mam_items)) {
-                item.mam_items.forEach(m => {
-                    if (isBrokenValue(m.inspected_status || m.mam_status)) {
+            if (latestMamItems.length > 0) {
+                if (mx && !mx.cleanOk) addBroken('ความสะอาด');
+                if (mx && flags.hasWL && !mx.calibWlOk) addBroken('สอบเทียบระดับน้ำ (WL)');
+                if (mx && flags.hasR && !mx.calibROk) addBroken('สอบเทียบน้ำฝน (R)');
+                if (mx && !mx.powerOk) addBroken('ระบบไฟฟ้า');
+
+                latestMamItems.forEach(m => {
+                    const rawSt = (m.inspected_status !== undefined && m.inspected_status !== '') ? m.inspected_status : m.mam_status;
+                    if (isBrokenValue(rawSt) || m.is_added_missing === true) {
                         mamBrokenDetails.push({
                             category: m.category || '-',
                             brand: m.brand || '-',
@@ -286,11 +291,14 @@
                             sn: m.serial_number || '-',
                             remark: m.inspected_remark || m.mam_remark || ''
                         });
-                        // หากหมวดอุปกรณ์ใน MAM ไม่อยู่ใน brokenList ให้เพิ่มเข้าไปด้วยเพื่อไม่ให้ตกหล่น
-                        if (m.category && !brokenList.includes(m.category)) {
-                            brokenList.push(m.category);
-                        }
+                        if (m.category) addBroken(m.category);
                     }
+                });
+            } else {
+                Object.keys(eqMap).forEach(key => {
+                    if (!flags.hasWL && ['wl', 'wl1', 'sta_wl', 'sta_wl1', 'sta_wl2'].includes(key)) return;
+                    if (!flags.hasR && ['r', 'sta_r'].includes(key)) return;
+                    if (isBrokenValue(item[key])) addBroken(eqMap[key]);
                 });
             }
 
@@ -304,12 +312,12 @@
                             name: ev.task_name || '-',
                             comment: ev.comment || ''
                         });
-                        if (ev.task_name && !brokenList.includes(ev.task_name)) {
-                            brokenList.push(`TOR: ${ev.task_name}`);
-                        }
+                        if (ev.task_name) addBroken(`TOR: ${ev.task_name}`);
                     }
                 });
             }
+
+            const isSystemBroken = mx ? mx.isSystemBroken : false;
 
             return {
                 brokenList,

@@ -518,6 +518,91 @@ async function buildUnifiedInspections(filterOptions = {}) {
         stationField: 'id_name'
     });
 
+    // เสริม install_date / brand / model จากฐานข้อมูล MAM ให้ equipList และตรวจสถานะ RTU T-Box LT2 ของสถานีที่ยังไม่มี mam_items
+    // เพื่อให้หน้า report_summary.html, report_inspection.html, defects.html และ PDF คำนวณตรงกัน 100%
+    const baseLt2StationSet = new Set();
+    try {
+        const hasAnyRecords = equipList.length > 0 || torList.length > 0 || legacyList.length > 0;
+        if (hasAnyRecords) {
+            const mamBaseDocs = await MamEquipment.find({}, {
+                equipment_id: 1, id: 1, serial_number: 1, station_id: 1, category: 1, install_date: 1, brand: 1, model: 1, mam_status: 1
+            }).lean();
+            const baseById = new Map();
+            const baseByStSn = new Map();
+            const baseByStation = new Map();
+            mamBaseDocs.forEach(b => {
+                if (!b) return;
+                const idKey = cleanExcelFormulaEscape(b.equipment_id || b.id || '');
+                const stKey = normalizeStationCode(cleanExcelFormulaEscape(b.station_id || ''));
+                const snKey = String(cleanExcelFormulaEscape(b.serial_number || '')).trim().toLowerCase();
+                if (idKey) baseById.set(idKey, b);
+                if (stKey && snKey && snKey !== '-') baseByStSn.set(`${stKey}_${snKey}`, b);
+                if (stKey) {
+                    if (!baseByStation.has(stKey)) baseByStation.set(stKey, []);
+                    baseByStation.get(stKey).push(b);
+                }
+            });
+
+            // ระบุสถานีที่มี RTU T-Box LT2 ใช้งานได้ตามวันติดตั้งล่าสุดในฐานข้อมูล MAM
+            const parseDayMs = (val) => {
+                const s = String(val || '').trim();
+                if (!s || s === '-') return -1;
+                const toCe = (y) => (y >= 2400 ? y - 543 : y);
+                let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+                if (m) return Date.UTC(toCe(parseInt(m[1], 10)), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+                m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+                if (m) return Date.UTC(toCe(parseInt(m[3], 10)), parseInt(m[2], 10) - 1, parseInt(m[1], 10));
+                const t = Date.parse(s);
+                if (!Number.isFinite(t)) return -1;
+                const d = new Date(t);
+                return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+            };
+            const isBrokenSt = (v) => ['false', 'o', 'ชำรุด', 'ขัดข้อง', '0', 'ไม่ผ่าน', 'ไม่ถูกต้อง', 'ใช้งานไม่ได้', 'หายไป', 'สูญหาย'].includes(String(v || '').trim().toLowerCase());
+
+            baseByStation.forEach((docs, stKey) => {
+                const byCat = new Map();
+                docs.forEach(d => {
+                    const ck = String(cleanExcelFormulaEscape(d.category || '')).trim().toLowerCase().replace(/\s+/g, '') || '__u__';
+                    if (!byCat.has(ck)) byCat.set(ck, []);
+                    byCat.get(ck).push(d);
+                });
+                let foundLt2 = false;
+                byCat.forEach(arr => {
+                    let maxTs = -1;
+                    arr.forEach(d => { const ts = parseDayMs(cleanExcelFormulaEscape(d.install_date)); if (ts > maxTs) maxTs = ts; });
+                    const latest = maxTs > 0 ? arr.filter(d => parseDayMs(cleanExcelFormulaEscape(d.install_date)) === maxTs) : arr;
+                    latest.forEach(d => {
+                        const txt = `${cleanExcelFormulaEscape(d.category || '')} ${cleanExcelFormulaEscape(d.brand || '')} ${cleanExcelFormulaEscape(d.model || '')}`.toLowerCase();
+                        const isLt2 = /\blt[\s\-_]?2\b/i.test(txt) || txt.includes('lt2');
+                        const isTboxOrRtu = /t[\s\-_]?box/i.test(txt) || /\brtu\b/i.test(txt);
+                        if (isLt2 && isTboxOrRtu && !isBrokenSt(cleanExcelFormulaEscape(d.mam_status))) {
+                            foundLt2 = true;
+                        }
+                    });
+                });
+                if (foundLt2) baseLt2StationSet.add(stKey);
+            });
+
+            equipList.forEach(e => {
+                if (!Array.isArray(e.items)) return;
+                const stKey = normalizeStationCode(e.station_code);
+                e.items = e.items.map(it => {
+                    if (!it) return it;
+                    const idKey = String(it.equipment_id || it.id || '').trim();
+                    const snKey = String(it.serial_number || '').trim().toLowerCase();
+                    const match = (idKey && baseById.get(idKey)) || (stKey && snKey && snKey !== '-' && baseByStSn.get(`${stKey}_${snKey}`)) || null;
+                    if (!match) return it;
+                    return {
+                        ...it,
+                        install_date: (it.install_date && it.install_date !== '-') ? it.install_date : (cleanExcelFormulaEscape(match.install_date || '-') || '-'),
+                        brand: (it.brand && it.brand !== '-') ? it.brand : (cleanExcelFormulaEscape(match.brand || '-') || '-'),
+                        model: (it.model && it.model !== '-') ? it.model : (cleanExcelFormulaEscape(match.model || '-') || '-')
+                    };
+                });
+            });
+        }
+    } catch (e) {}
+
     const unifiedMap = new Map();
 
     // 1. จับคู่ TorCheck กับ EquipmentCheck ตาม ปี >> งวด >> ลุ่ม >> สถานี
@@ -579,7 +664,10 @@ async function buildUnifiedInspections(filterOptions = {}) {
         }
     });
 
-    const resultList = Array.from(unifiedMap.values());
+    const resultList = Array.from(unifiedMap.values()).map(rec => ({
+        ...rec,
+        has_base_tbox_lt2: baseLt2StationSet.has(normalizeStationCode(rec.id_name))
+    }));
     resultList.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
     return {
         unifiedList: resultList,
