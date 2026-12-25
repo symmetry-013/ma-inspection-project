@@ -5,23 +5,40 @@ const https = require('https');
 const http = require('http');
 const { getStationSensorFlags } = require('./name_sv');
 
+function isSupportedPdfImageBuffer(buf) {
+    if (!Buffer.isBuffer(buf) || buf.length < 100) return false;
+    const isJpeg = buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF;
+    const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47;
+    return isJpeg || isPng;
+}
+
 // =======================================================
 // ฟังก์ชันช่วยโหลดรูปภาพผ่าน URL ด้วย Native Node.js
 // =======================================================
-const fetchImageFromUrl = (url) => {
+const fetchImageFromUrl = (url, redirectDepth = 0) => {
     return new Promise((resolve) => {
-        if (!url || typeof url !== 'string') return resolve(null);
-        const client = url.startsWith('https') ? https : http;
-        const req = client.get(url, { timeout: 10000 }, (res) => {
+        if (!url || typeof url !== 'string' || redirectDepth > 5) return resolve(null);
+        let client;
+        try {
+            client = url.startsWith('https') ? https : http;
+        } catch (_) {
+            return resolve(null);
+        }
+        const req = client.get(url, { timeout: 10000, headers: { Accept: 'image/jpeg,image/png' } }, (res) => {
             if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                 let redirUrl = res.headers.location;
                 if (!redirUrl.startsWith('http')) redirUrl = new URL(redirUrl, url).href;
-                resolve(fetchImageFromUrl(redirUrl));
+                res.resume();
+                resolve(fetchImageFromUrl(redirUrl, redirectDepth + 1));
             } else if (res.statusCode === 200) {
                 const data = [];
                 res.on('data', chunk => data.push(chunk));
-                res.on('end', () => resolve(Buffer.concat(data)));
+                res.on('end', () => {
+                    const buf = Buffer.concat(data);
+                    resolve(isSupportedPdfImageBuffer(buf) ? buf : null);
+                });
             } else {
+                res.resume();
                 resolve(null);
             }
         });
@@ -140,6 +157,222 @@ function isBrokenValue(val) {
     return v === 'false' || v === 'o' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้' || v === 'หายไป' || v === 'สูญหาย';
 }
 
+// แปลงวันที่ติดตั้ง (install_date) เป็น timestamp (ms) รองรับทั้ง พ.ศ. และ ค.ศ.
+function parseInstallDateMs(dateVal) {
+    if (!dateVal) return -1;
+    const s = String(dateVal).trim();
+    if (!s || s === '-' || s.toLowerCase() === 'null' || s.toLowerCase() === 'n/a') return -1;
+
+    const toCeYear = (y) => (y >= 2400 ? y - 543 : y);
+
+    // 1. YYYY-MM-DD หรือ YYYY/MM/DD (พร้อมเวลาถ้ามี)
+    let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (m) {
+        const yr = toCeYear(parseInt(m[1], 10));
+        const mo = parseInt(m[2], 10) - 1;
+        const dy = parseInt(m[3], 10);
+        const hh = m[4] ? parseInt(m[4], 10) : 0;
+        const mm = m[5] ? parseInt(m[5], 10) : 0;
+        const ss = m[6] ? parseInt(m[6], 10) : 0;
+        const dt = Date.UTC(yr, mo, dy, hh, mm, ss);
+        return Number.isFinite(dt) ? dt : -1;
+    }
+
+    // 2. DD/MM/YYYY หรือ DD-MM-YYYY (พร้อมเวลาถ้ามี)
+    m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (m) {
+        const dy = parseInt(m[1], 10);
+        const mo = parseInt(m[2], 10) - 1;
+        const yr = toCeYear(parseInt(m[3], 10));
+        const hh = m[4] ? parseInt(m[4], 10) : 0;
+        const mm = m[5] ? parseInt(m[5], 10) : 0;
+        const ss = m[6] ? parseInt(m[6], 10) : 0;
+        const dt = Date.UTC(yr, mo, dy, hh, mm, ss);
+        return Number.isFinite(dt) ? dt : -1;
+    }
+
+    const parsed = Date.parse(s);
+    return Number.isFinite(parsed) ? parsed : -1;
+}
+
+// จัดหมวดหมู่อุปกรณ์ MAM เข้าสู่ 10 หมวดหลัก (ตรงกับ mam_equipment.html)
+function classifyEquipmentGroup(item) {
+    const rawCat = String((item && item.category) || '').trim();
+    const fallbackText = (!rawCat || rawCat === '-')
+        ? `${(item && item.brand) || ''} ${(item && item.model) || ''}`.trim()
+        : rawCat;
+    const text = fallbackText.toLowerCase();
+    if (!text) return 'other';
+
+    // 1. RTU (ตรวจก่อน Modem/Power Supply เพื่อไม่ให้ RTU GPRS / RTU POWER หลุดหมวด)
+    if (/\brtu\b/i.test(text) || text.includes('rtu ') || /\bplc\b/i.test(text) ||
+        ['cpu module', 'ai module', 'di module', 'do module', 'i/o module', 'gprs module', 'power module'].some(k => text.includes(k))) {
+        return 'rtu';
+    }
+    // 2. เครื่องวัดน้ำฝน (ตรวจก่อนเครื่องวัดน้ำ)
+    if (['น้ำฝน', 'ปริมาณฝน', 'rain', 'tipping'].some(k => text.includes(k))) {
+        return 'rain_sensor';
+    }
+    // 3. เครื่องวัดน้ำ (ไม่รวมเสาวัด/แผ่นวัดระดับน้ำ)
+    const isStaffGauge = text.includes('เสาวัด') || text.includes('แผ่นวัด');
+    if (!isStaffGauge && [
+        'เครื่องวัดระดับน้ำ', 'เครื่องวัดปริมาณน้ำ', 'เครื่องวัดคุณภาพน้ำ', 'เครื่องวัดน้ำ',
+        'water level', 'water quality', 'flow', 'discharge', 'radar', 'bubble', 'ultrasonic', 'adcp'
+    ].some(k => text.includes(k))) {
+        return 'water_sensor';
+    }
+    // 4. Modem
+    if (['edge/gprs', 'modem', 'router', 'โมเด็ม', 'gprs', 'aircard'].some(k => text.includes(k)) ||
+        /\b(4g|5g|gsm)\b/i.test(text)) {
+        return 'modem';
+    }
+    // 5. Power Supply (รวม Solar Charger / Solar cell / UPS)
+    if (['powersupply', 'power supply', 'solar', 'charger', 'โซลาร์', 'โซล่า', 'แหล่งจ่ายไฟ', 'เพาเวอร์ซัพพลาย', 'จ่ายไฟ'].some(k => text.includes(k)) ||
+        /\b(ups|psu)\b/i.test(text)) {
+        return 'power_supply';
+    }
+    // 6. Data Logger
+    if (['data logger', 'datalogger', 'logger', 'บันทึกข้อมูล'].some(k => text.includes(k))) {
+        return 'data_logger';
+    }
+    // 7. Battery
+    if (['battery', 'แบต', 'แบตเตอรี่'].some(k => text.includes(k))) {
+        return 'battery';
+    }
+    // 8. กล้อง CCTV
+    if (['cctv', 'กล้อง', 'camera', 'ip cam'].some(k => text.includes(k)) || /\bnvr\b/i.test(text)) {
+        return 'cctv';
+    }
+    // 9. ท่อลม สายสลิง
+    if (['ท่อลม', 'สลิง', 'สายสลิง', 'sling', 'air tube', 'air pipe', 'ท่ออากาศ'].some(k => text.includes(k))) {
+        return 'air_sling';
+    }
+    // 10. อื่นๆ
+    return 'other';
+}
+
+function isEquipItemBroken(it) {
+    if (!it) return false;
+    const raw = (it.inspected_status !== undefined && it.inspected_status !== '') ? it.inspected_status : it.mam_status;
+    return isBrokenValue(raw);
+}
+
+// คัดเลือกเฉพาะอุปกรณ์ที่ติดตั้งล่าสุดในแต่ละชนิดอุปกรณ์ (อ้างอิงตาม install_date ล่าสุด)
+function filterLatestInstalledEquipment(itemsList, stMamBase = []) {
+    if (!Array.isArray(itemsList) || itemsList.length === 0) return [];
+
+    // เสริม install_date / brand / model จากฐานข้อมูล MAM กรณีข้อมูลที่บันทึกไว้ก่อนหน้าไม่มีวันติดตั้ง
+    const baseById = new Map();
+    const baseBySn = new Map();
+    if (Array.isArray(stMamBase)) {
+        stMamBase.forEach(b => {
+            if (!b) return;
+            const idKey = String(b.equipment_id || b.id || '').trim();
+            const snKey = String(b.serial_number || '').trim().toLowerCase();
+            if (idKey) baseById.set(idKey, b);
+            if (snKey && snKey !== '-') baseBySn.set(snKey, b);
+        });
+    }
+
+    const enriched = itemsList.filter(Boolean).map(it => {
+        const idKey = String(it.equipment_id || it.id || '').trim();
+        const snKey = String(it.serial_number || '').trim().toLowerCase();
+        const baseMatch = (idKey && baseById.get(idKey)) || (snKey && baseBySn.get(snKey)) || null;
+        if (!baseMatch) return it;
+        const hasValidDate = parseInstallDateMs(it.install_date) > 0;
+        return {
+            ...it,
+            install_date: hasValidDate ? it.install_date : (baseMatch.install_date || it.install_date || '-'),
+            brand: (it.brand && it.brand !== '-') ? it.brand : (baseMatch.brand || it.brand || '-'),
+            model: (it.model && it.model !== '-') ? it.model : (baseMatch.model || it.model || '-')
+        };
+    });
+
+    // จัดกลุ่มตามชนิดอุปกรณ์ (category) เพื่อเทียบเวลาติดตั้งล่าสุดของอุปกรณ์ชนิดเดียวกัน
+    const byCategory = new Map();
+    enriched.forEach(it => {
+        const catKey = String(it.category || '').trim().toLowerCase().replace(/\s+/g, '') || '__unknown__';
+        if (!byCategory.has(catKey)) byCategory.set(catKey, []);
+        byCategory.get(catKey).push(it);
+    });
+
+    const latestOnly = [];
+    byCategory.forEach(groupItems => {
+        if (groupItems.length <= 1) {
+            latestOnly.push(...groupItems);
+            return;
+        }
+        let maxTs = -1;
+        groupItems.forEach(it => {
+            const ts = parseInstallDateMs(it.install_date);
+            if (ts > maxTs) maxTs = ts;
+        });
+        if (maxTs > 0) {
+            groupItems.forEach(it => {
+                if (parseInstallDateMs(it.install_date) === maxTs) {
+                    latestOnly.push(it);
+                }
+            });
+        } else {
+            latestOnly.push(...groupItems);
+        }
+    });
+
+    return latestOnly;
+}
+
+// ตรวจสอบว่าสถานีมี RTU T-Box รุ่น LT2 ที่ยังใช้งานได้หรือไม่ (รุ่นนี้มี Modem ในตัว)
+function hasWorkingTboxLt2(latestItems, stMamBase = []) {
+    const checkItemIsWorkingLt2 = (it) => {
+        if (!it) return false;
+        const grp = classifyEquipmentGroup(it);
+        const text = `${it.category || ''} ${it.brand || ''} ${it.model || ''}`.toLowerCase();
+        const isLt2 = /\blt[\s\-_]?2\b/i.test(text) || text.includes('lt2');
+        const isTboxOrRtu = /t[\s\-_]?box/i.test(text) || grp === 'rtu';
+        if (!isLt2 || !isTboxOrRtu) return false;
+        return !isEquipItemBroken(it);
+    };
+
+    if (Array.isArray(latestItems) && latestItems.length > 0) {
+        if (latestItems.some(checkItemIsWorkingLt2)) return true;
+        // หากมี RTU ใน latestItems แล้วแต่ไม่ใช่ LT2 หรือ LT2 ชำรุด ให้ยึดตามผลตรวจล่าสุด
+        const hasAnyRtuInLatest = latestItems.some(it => classifyEquipmentGroup(it) === 'rtu');
+        if (hasAnyRtuInLatest) return false;
+    }
+
+    if (Array.isArray(stMamBase) && stMamBase.length > 0) {
+        const latestBase = filterLatestInstalledEquipment(stMamBase, []);
+        return latestBase.some(checkItemIsWorkingLt2);
+    }
+    return false;
+}
+
+function getPhotoUploadOrderMs(ph) {
+    if (!ph || typeof ph !== 'object') return null;
+    const dt = ph.uploadedAt || ph.createdAt || ph.timestamp;
+    if (dt) {
+        const ms = Date.parse(dt);
+        if (Number.isFinite(ms)) return ms;
+    }
+    const name = String(ph.name || '');
+    const m = name.match(/^(\d{13})[-_]/);
+    if (m) return Number(m[1]);
+    return null;
+}
+
+// เรียงลำดับภาพถ่ายจากรูปแรกไปรูปสุดท้ายที่อัปโหลด และเลือกเฉพาะ 4 รูปแรกเท่านั้น
+function getOrderedFirst4Photos(rawPhotos) {
+    if (!Array.isArray(rawPhotos) || rawPhotos.length === 0) return [];
+    const indexed = rawPhotos
+        .filter(ph => ph && (typeof ph === 'string' || ph.thumbnailUrl || ph.webViewLink || ph.url || ph.fileId))
+        .map((ph, idx) => ({ ph, idx, ts: getPhotoUploadOrderMs(ph) }));
+    indexed.sort((a, b) => {
+        if (a.ts !== null && b.ts !== null && a.ts !== b.ts) return a.ts - b.ts;
+        return a.idx - b.idx;
+    });
+    return indexed.slice(0, 4).map(x => x.ph);
+}
+
 // รวมรายการอุปกรณ์ที่ชำรุดจริงของแต่ละสถานี (สำหรับตารางสรุปรายละเอียดหน้า 4)
 function buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap) {
     const brokenList = [];
@@ -157,8 +390,12 @@ function buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap) {
     if (flags.hasWL && !matrix.calibWlOk) addBroken('สอบเทียบระดับน้ำ (WL)');
     if (flags.hasR && !matrix.calibROk) addBroken('สอบเทียบน้ำฝน (R)');
 
-    if (matrix.mamItems && matrix.mamItems.length > 0) {
-        matrix.mamItems.forEach(it => {
+    const itemsSource = (matrix && Array.isArray(matrix.latestMamItems) && matrix.latestMamItems.length > 0)
+        ? matrix.latestMamItems
+        : (matrix && Array.isArray(matrix.mamItems) ? matrix.mamItems : []);
+
+    if (itemsSource.length > 0) {
+        itemsSource.forEach(it => {
             if (!it) return;
             const normSt = normalizeEquipStatus(it.inspected_status || it.mam_status);
             if (normSt === 'ขัดข้อง' || normSt === 'หายไป' || it.is_added_missing === true) {
@@ -183,9 +420,9 @@ function buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap) {
 }
 
 // =======================================================
-// วิเคราะห์สถานะ 17 ช่องเมทริกซ์สำหรับหน้า 3 (ตารางสรุป)
+// วิเคราะห์สถานะ 17 ช่องเมทริกซ์สำหรับหน้า 3 และหน้า 4 (ตารางสรุป)
 // =======================================================
-function evaluateStationMatrix(item, equipDoc, torDoc) {
+function evaluateStationMatrix(item, equipDoc, torDoc, stMamBase = []) {
     const mamItems = Array.isArray(item.mam_items)
         ? item.mam_items
         : (equipDoc && Array.isArray(equipDoc.items) ? equipDoc.items : []);
@@ -194,6 +431,17 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
     const sensorFlags = getStationSensorFlags(stCodeForType);
 
     const isBroken = (k) => isBrokenValue(item[k]);
+
+    // คัดเฉพาะอุปกรณ์ที่ติดตั้งล่าสุด (อ้างอิงเวลาติดตั้ง install_date ล่าสุด)
+    const rawEvalSource = mamItems.length > 0
+        ? mamItems
+        : (Array.isArray(stMamBase) ? stMamBase : []);
+    const latestMamItems = filterLatestInstalledEquipment(rawEvalSource, stMamBase);
+    const hasLatestItems = latestMamItems.length > 0;
+    const isTboxLt2Ok = hasWorkingTboxLt2(latestMamItems, stMamBase);
+
+    const hasBrokenInGroup = (groupId) => latestMamItems.some(it => classifyEquipmentGroup(it) === groupId && isEquipItemBroken(it));
+    const hasBrokenMatching = (pred) => latestMamItems.some(it => pred(it) && isEquipItemBroken(it));
 
     // 1. ความสะอาด
     const cleanOk = !isBroken('clean');
@@ -207,34 +455,54 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
     // 4. ระบบไฟฟ้า
     const powerOk = !isBroken('power');
 
-    // 5. RTU (CPU / AI / DI / DO / IO / PLC)
-    const rtuOk = !['sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc'].some(isBroken);
+    // 5. RTU
+    const rtuOk = hasLatestItems
+        ? !hasBrokenInGroup('rtu')
+        : !['sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc'].some(isBroken);
 
-    // 6. Modem (ถือว่าเสียเมื่อ Modem ทั้ง 2 ตัวเสีย หรือตัวเดียวที่มีเสีย)
-    const modemOk = !(isBroken('sta_m1') && isBroken('sta_m2')) && !(isBroken('sta_m1') && !item.sta_m2);
+    // 6. Modem (หากสถานีเป็น RTU T-Box รุ่น LT2 ที่ใช้งานได้ ถือว่า Modem ใช้งานได้เสมอ แม้ไม่มี Modem ยี่ห้ออื่นหรือ Modem ยี่ห้ออื่นชำรุด)
+    const modemOk = isTboxLt2Ok
+        ? true
+        : (hasLatestItems
+            ? !hasBrokenInGroup('modem')
+            : (!(isBroken('sta_m1') && isBroken('sta_m2')) && !(isBroken('sta_m1') && !item.sta_m2)));
 
     // 7. PowerSupply
-    const powerSupplyOk = !(isBroken('sta_p1') && isBroken('sta_p2')) && !(isBroken('sta_p1') && !item.sta_p2);
+    const powerSupplyOk = hasLatestItems
+        ? !hasBrokenInGroup('power_supply')
+        : (!(isBroken('sta_p1') && isBroken('sta_p2')) && !(isBroken('sta_p1') && !item.sta_p2));
 
     // 8. กล้อง CCTV
-    const cctvOk = !isBroken('sta_cctv1') && !isBroken('sta_cctv2');
+    const cctvOk = hasLatestItems
+        ? !hasBrokenInGroup('cctv')
+        : (!isBroken('sta_cctv1') && !isBroken('sta_cctv2'));
 
     // 9. เครื่องวัดน้ำฝน (null หากสถานีไม่มีเซ็นเซอร์น้ำฝน)
-    const rainCol = sensorFlags.hasR ? !isBroken('sta_r') : null;
+    const rainCol = sensorFlags.hasR
+        ? (hasLatestItems ? !hasBrokenInGroup('rain_sensor') : !isBroken('sta_r'))
+        : null;
     const rainOk = rainCol !== false;
 
     // 10. เครื่องวัดระดับน้ำ (null หากสถานีไม่มีเซ็นเซอร์ระดับน้ำ)
-    const wlSensorCol = sensorFlags.hasWL ? (!isBroken('sta_wl') && !isBroken('sta_wl1') && !isBroken('sta_wl2')) : null;
+    const wlSensorCol = sensorFlags.hasWL
+        ? (hasLatestItems ? !hasBrokenInGroup('water_sensor') : (!isBroken('sta_wl') && !isBroken('sta_wl1') && !isBroken('sta_wl2')))
+        : null;
     const wlSensorOk = wlSensorCol !== false;
 
     // 11. ท่อลม
-    const airTubeOk = !isBroken('sta_tro');
+    const airTubeOk = hasLatestItems
+        ? !hasBrokenMatching(it => String(it.category || '').toLowerCase().includes('ท่อลม') || String(it.category || '').toLowerCase().includes('air tube') || String(it.category || '').toLowerCase().includes('air pipe'))
+        : !isBroken('sta_tro');
 
     // 12. สายสลิง
-    const slingOk = !isBroken('sta_saling');
+    const slingOk = hasLatestItems
+        ? !hasBrokenMatching(it => String(it.category || '').toLowerCase().includes('สลิง') || String(it.category || '').toLowerCase().includes('sling'))
+        : !isBroken('sta_saling');
 
     // 13. แบตเตอรี่
-    const batteryOk = !isBroken('b2');
+    const batteryOk = hasLatestItems
+        ? !hasBrokenInGroup('battery')
+        : !isBroken('b2');
 
     // 14. ข้อมูลอุปกรณ์ผิด (true = ข้อมูลถูกต้อง, false = พบข้อมูลผิด)
     const hasWrongInfo = item.has_wrong_info === true || mamItems.some(it => {
@@ -256,17 +524,47 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
         ? Boolean(item.extra_tasks_ok)
         : !extraEvals.some(ev => isBrokenValue(ev.result));
 
-    // 0. พร้อมใช้งาน (ตรวจเฉพาะระบบหลักที่มีจริงในสถานี)
+    // 0. พร้อมใช้งาน (ใช้ร่วมกันทั้งหน้า 3 "รายงานสรุปสถานีโทรมาตร" และหน้า 4 "ตารางสรุปรายละเอียดสภาพสถานีและอุปกรณ์ที่ชำรุด")
+    // เงื่อนไขใหม่:
+    // - สถานีวัดน้ำ+น้ำฝน (WL,R) และสถานีวัดน้ำ (WL): ยกเว้น Data Logger, CCTV, เครื่องวัดน้ำฝน และหมวดอื่นๆ
+    // - สถานีวัดน้ำฝนอย่างเดียว (R): ยกเว้น Data Logger, CCTV และหมวดอื่นๆ (ตรวจสอบเครื่องวัดน้ำฝน)
+    // - คัดเฉพาะอุปกรณ์ที่ติดตั้งล่าสุดตามเวลาติดตั้ง (install_date)
+    // - หากสถานีใช้ RTU T-Box รุ่น LT2 ที่ใช้งานได้ ถือว่า Modem ใช้งานได้ (ข้ามการตรวจ Modem ยี่ห้ออื่นที่ชำรุด/ไม่พบ)
+    // - อุปกรณ์ที่ไม่ได้ยกเว้นตัวใดตัวหนึ่งชำรุด -> พร้อมใช้งาน = false (ใช้ไม่ได้)
+    const exemptGroups = new Set(['data_logger', 'cctv', 'other']);
+    if (sensorFlags.hasWL) {
+        // สถานี WL,R และ WL: ยกเว้นเครื่องวัดน้ำฝนด้วย
+        exemptGroups.add('rain_sensor');
+    } else if (!sensorFlags.hasR) {
+        // สถานีพิเศษ (NONE): ไม่มีเซ็นเซอร์วัดน้ำและน้ำฝน
+        exemptGroups.add('water_sensor');
+        exemptGroups.add('rain_sensor');
+    }
+
     let isSystemBroken = false;
-    const groupA = [
-        'power', 'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc',
-        'sta_cctv1', 'sta_cctv2', 'sta_s', 'sta_tro', 'sta_gass', 'sta_saling'
-    ];
-    if (sensorFlags.hasR) groupA.push('sta_r');
-    if (sensorFlags.hasWL) groupA.push('sta_wl', 'sta_wl1', 'sta_wl2');
-    if (groupA.some(key => isBroken(key))) isSystemBroken = true;
-    if (isBroken('sta_m1') && isBroken('sta_m2')) isSystemBroken = true;
-    if (isBroken('sta_p1') && isBroken('sta_p2')) isSystemBroken = true;
+    if (!powerOk) isSystemBroken = true;
+
+    if (hasLatestItems) {
+        for (const eq of latestMamItems) {
+            const grp = classifyEquipmentGroup(eq);
+            if (exemptGroups.has(grp)) continue;
+            if (grp === 'modem' && isTboxLt2Ok) continue;
+            if (isEquipItemBroken(eq)) {
+                isSystemBroken = true;
+                break;
+            }
+        }
+    } else {
+        // Fallback กรณีข้อมูลเก่าที่ไม่มีรายการอุปกรณ์ MAM
+        const requiredKeys = ['power', 'sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'b2', 'sta_tro', 'sta_saling'];
+        if (sensorFlags.hasWL) requiredKeys.push('sta_wl', 'sta_wl1', 'sta_wl2');
+        else if (sensorFlags.hasR) requiredKeys.push('sta_r');
+
+        if (requiredKeys.some(key => isBroken(key))) isSystemBroken = true;
+        if (!isTboxLt2Ok && (isBroken('sta_m1') || isBroken('sta_m2'))) isSystemBroken = true;
+        if (isBroken('sta_p1') || isBroken('sta_p2')) isSystemBroken = true;
+    }
+
     const readyOk = !isSystemBroken;
 
     return {
@@ -291,6 +589,8 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
         missingItems,
         extraEvals,
         mamItems,
+        latestMamItems,
+        isTboxLt2Ok,
         columns: [
             readyOk,
             cleanOk,
@@ -379,16 +679,20 @@ async function generateInspectionPDF(
             contractYear = ''
         } = extraData;
 
-        const doc = new PDFDocument({ size: 'A4', margin: 30, bufferPages: true });
+        const doc = new PDFDocument({ size: 'A4', margin: 30, bufferPages: true, compress: true });
         const fontRegular = path.join(__dirname, 'fonts', 'Prompt-Regular.ttf');
         const fontBold = path.join(__dirname, 'fonts', 'Prompt-Bold.ttf');
         const sarabunRegular = path.join(__dirname, 'fonts', 'Sarabun-Regular.ttf');
         const sarabunBold = path.join(__dirname, 'fonts', 'Sarabun-Bold.ttf');
 
         const encodedFilename = encodeURIComponent(`Report_${basin}_${term}.pdf`);
-        res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename="Report.pdf"; filename*=UTF-8''${encodedFilename}`);
-        doc.pipe(res);
+        // เก็บ PDF buffer ให้ครบสมบูรณ์ก่อนส่งพร้อม Content-Length เพื่อป้องกันไฟล์ขาดกลางทาง (198MB/เปิดไม่ได้) บนเบราว์เซอร์
+        const pdfChunks = [];
+        const pdfFinishedPromise = new Promise((resolve, reject) => {
+            doc.on('data', chunk => pdfChunks.push(chunk));
+            doc.on('end', () => resolve(Buffer.concat(pdfChunks)));
+            doc.on('error', reject);
+        });
 
         if (fs.existsSync(fontRegular) && fs.existsSync(fontBold)) {
             doc.registerFont('ThaiRegular', fontRegular);
@@ -465,18 +769,17 @@ async function generateInspectionPDF(
             return '';
         };
 
-        // โหลดรูปภาพลง PDF (Google Drive API -> Thumbnail -> URL -> Local)
-        const renderImageBox = async (fileUrl, x, y, w, h, emptyText = '[ไม่มีรูปภาพ]') => {
-            if (!fileUrl || String(fileUrl).trim() === '') {
-                doc.font('ThaiRegular').fontSize(7.5).fillColor('#94a3b8')
-                   .text(safeText(emptyText), x + 4, y + Math.floor(h / 2) - 5, { width: w - 8, align: 'center' });
-                return;
-            }
+        // โหลดรูปภาพลง PDF พร้อม Cache + ดึงแบบย่อขนาดคมชัด (ลดขนาดไฟล์ PDF และเร่งความเร็ว)
+        const imageBufferCache = new Map();
+
+        const resolveImageBuffer = async (fileUrl) => {
+            if (!fileUrl || String(fileUrl).trim() === '') return null;
+            const pathStr = String(fileUrl).trim();
+            if (imageBufferCache.has(pathStr)) return imageBufferCache.get(pathStr);
+
             let buf = null;
             try {
-                const pathStr = String(fileUrl).trim();
                 let fileId = null;
-
                 if (pathStr.includes('/api/images/')) {
                     const parts = pathStr.split('/api/images/');
                     fileId = parts[parts.length - 1].split(/[/?#]/)[0];
@@ -490,11 +793,17 @@ async function generateInspectionPDF(
                 }
 
                 if (fileId) {
-                    if (typeof _fetchImageBufferDirectly === 'function') {
-                        buf = await _fetchImageBufferDirectly(fileId);
-                    }
-                    if (!buf) {
-                        buf = await fetchImageFromUrl(`https://drive.google.com/thumbnail?id=${fileId}&sz=w800`);
+                    const cacheKey = `gdrive:${fileId}`;
+                    if (imageBufferCache.has(cacheKey)) {
+                        buf = imageBufferCache.get(cacheKey);
+                    } else {
+                        if (typeof _fetchImageBufferDirectly === 'function') {
+                            buf = await _fetchImageBufferDirectly(fileId);
+                        }
+                        if (!buf) {
+                            buf = await fetchImageFromUrl(`https://drive.google.com/thumbnail?id=${fileId}&sz=w720`);
+                        }
+                        imageBufferCache.set(cacheKey, buf || null);
                     }
                 } else if (/^https?:\/\//i.test(pathStr)) {
                     buf = await fetchImageFromUrl(pathStr);
@@ -506,7 +815,28 @@ async function generateInspectionPDF(
                     if (fs.existsSync(localPath)) buf = fs.readFileSync(localPath);
                     else if (fs.existsSync(decodedPath)) buf = fs.readFileSync(decodedPath);
                 }
+            } catch (_) {
+                buf = null;
+            }
+            const validBuf = isSupportedPdfImageBuffer(buf) ? buf : null;
+            imageBufferCache.set(pathStr, validBuf);
+            return validBuf;
+        };
 
+        const prefetchImages = async (urls = []) => {
+            const unique = [...new Set(urls.filter(u => u && String(u).trim() !== ''))];
+            if (unique.length === 0) return;
+            await Promise.all(unique.map(u => resolveImageBuffer(u).catch(() => null)));
+        };
+
+        const renderImageBox = async (fileUrl, x, y, w, h, emptyText = '[ไม่มีรูปภาพ]') => {
+            if (!fileUrl || String(fileUrl).trim() === '') {
+                doc.font('ThaiRegular').fontSize(7.5).fillColor('#94a3b8')
+                   .text(safeText(emptyText), x + 4, y + Math.floor(h / 2) - 5, { width: w - 8, align: 'center' });
+                return;
+            }
+            try {
+                const buf = await resolveImageBuffer(fileUrl);
                 if (buf) {
                     doc.image(buf, x + 2, y + 2, { fit: [w - 4, h - 4], align: 'center', valign: 'center' });
                 } else {
@@ -543,7 +873,7 @@ async function generateInspectionPDF(
             if (calibDoc && calibDoc._id) matchedCalibIds.add(String(calibDoc._id));
 
             const stMamBase = mamEquipments.filter(m => normalizeCode(m.station_id || m.station_code) === normSt);
-            const matrix = evaluateStationMatrix(item, equipDoc, torDoc);
+            const matrix = evaluateStationMatrix(item, equipDoc, torDoc, stMamBase);
             const stName = lookupStationName(item.id_name, item.code || basin) || item.name_id || item.id_name || '-';
 
             const inspectorName = String(
@@ -907,6 +1237,13 @@ async function generateInspectionPDF(
             const showWl = (stFlags ? stFlags.hasWL : true) || hasWlData;
             const showRain = (stFlags ? stFlags.hasR : true) || hasRainData;
 
+            // ดึงรูปสอบเทียบของสถานีนี้ล่วงหน้าแบบขนาน
+            await prefetchImages([
+                calibDoc.myFileUrl, calibDoc.myFileUrl2, calibDoc.myFileUrl3,
+                calibDoc.myFileUrl4, calibDoc.myFileUrl5, calibDoc.myFileUrl6,
+                calibDoc.myFileUrl7, calibDoc.myFileUrl8
+            ]);
+
             doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
 
             let curSectionY = 30;
@@ -1234,19 +1571,23 @@ async function generateInspectionPDF(
                .font('ThaiRegular').text(safeText(combinedNote.substring(0, 170)), { width: 518, height: 24, ellipsis: true });
             yPos += 42;
 
-            // ส่วนที่ 3: ประมวลภาพถ่าย 4 รูป
+            // ส่วนที่ 3: ประมวลภาพถ่าย 4 รูป (เลือกเฉพาะ 4 รูปแรก เรียงลำดับจากรูปแรกไปรูปสุดท้ายที่อัปโหลด)
             doc.font('ThaiBold').fontSize(9.5).fillColor('#0f172a');
             doc.text(safeText('3. ประมวลภาพถ่ายการปฏิบัติงานและตรวจสอบอุปกรณ์ประจำสถานี'), 30, yPos);
             yPos += 14;
 
-            const photos = Array.isArray(item.photos) ? item.photos.slice(0, 4) : [];
+            const photos = getOrderedFirst4Photos(item.photos);
+            const photoUrls = photos.map(ph => typeof ph === 'string'
+                ? ph
+                : (ph ? (ph.thumbnailUrl || ph.webViewLink || ph.url || (ph.fileId ? `/api/images/${ph.fileId}` : '')) : ''));
+            await prefetchImages(photoUrls);
+
             const boxW = 128;
             const boxH = 82;
             for (let pIdx = 0; pIdx < 4; pIdx++) {
                 const bx = 30 + pIdx * (boxW + 7.5);
                 doc.rect(bx, yPos, boxW, boxH).lineWidth(0.75).stroke('#94a3b8');
-                const ph = photos[pIdx];
-                const phUrl = ph ? (ph.thumbnailUrl || ph.webViewLink || ph.url || '') : '';
+                const phUrl = photoUrls[pIdx] || '';
                 await renderImageBox(phUrl, bx, yPos, boxW, boxH, `รูปประกอบที่ ${pIdx + 1}`);
             }
 
@@ -1467,6 +1808,11 @@ async function generateInspectionPDF(
                     const mpW = 170;
                     const capH = 15;
                     const mpH = 104;
+                    const slotUrls = [0, 1, 2].map(p => {
+                        const ph = findSlotPhoto(p);
+                        return ph ? (ph.thumbnailUrl || ph.webViewLink || ph.url || (ph.fileId ? `/api/images/${ph.fileId}` : '')) : '';
+                    });
+                    await prefetchImages(slotUrls);
                     for (let p = 0; p < 3; p++) {
                         const px = 30 + p * (mpW + 12.5);
                         doc.rect(px, misY, mpW, capH).fillAndStroke('#f1f5f9', '#94a3b8');
@@ -1475,9 +1821,7 @@ async function generateInspectionPDF(
 
                         const imgY = misY + capH;
                         doc.rect(px, imgY, mpW, mpH).fillAndStroke('#f8fafc', '#94a3b8');
-                        const ph = findSlotPhoto(p);
-                        const phUrl = ph ? (ph.thumbnailUrl || ph.webViewLink || ph.url || (ph.fileId ? `/api/images/${ph.fileId}` : '')) : '';
-                        await renderImageBox(phUrl, px, imgY, mpW, mpH, '[ไม่มีรูปภาพ]');
+                        await renderImageBox(slotUrls[p], px, imgY, mpW, mpH, '[ไม่มีรูปภาพ]');
                     }
                     misY += capH + mpH + 18;
                 }
@@ -1561,7 +1905,18 @@ async function generateInspectionPDF(
             doc.page.margins.bottom = prevBottomMargin;
         }
 
+        doc.flushPages();
         doc.end();
+
+        const pdfBuffer = await pdfFinishedPromise;
+        if (!res.headersSent) {
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `attachment; filename="Report.pdf"; filename*=UTF-8''${encodedFilename}`);
+            res.setHeader('Content-Length', pdfBuffer.length);
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.status(200).end(pdfBuffer);
+        }
     } catch (error) {
         console.error('PDF Generation Error:', error);
         if (!res.headersSent) res.status(500).send('เกิดข้อผิดพลาดในการสร้าง PDF: ' + error.message);
@@ -1569,5 +1924,11 @@ async function generateInspectionPDF(
 }
 
 module.exports = {
-    generateInspectionPDF
+    generateInspectionPDF,
+    evaluateStationMatrix,
+    classifyEquipmentGroup,
+    filterLatestInstalledEquipment,
+    hasWorkingTboxLt2,
+    getOrderedFirst4Photos,
+    parseInstallDateMs
 };

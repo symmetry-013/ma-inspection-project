@@ -29,7 +29,9 @@ const app = express();
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
-app.use(cors());
+app.use(cors({
+    exposedHeaders: ['Content-Disposition', 'Content-Length']
+}));
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 app.use(express.static(path.join(__dirname, 'frontend')));
@@ -1137,7 +1139,8 @@ async function uploadFileToFolder(file, targetFolderId, customPrefix = '') {
             fileId: fileId,
             name: response.data.name,
             webViewLink: response.data.webViewLink || `https://drive.google.com/file/d/${fileId}/view`,
-            thumbnailUrl: `/api/images/${fileId}`
+            thumbnailUrl: `/api/images/${fileId}`,
+            uploadedAt: new Date().toISOString()
         };
     } catch (error) {
         console.error('❌ Google Drive Upload API Error:', error.message);
@@ -1145,14 +1148,65 @@ async function uploadFileToFolder(file, targetFolderId, customPrefix = '') {
     }
 }
 
+function isSupportedPdfImageBuffer(buf) {
+    if (!Buffer.isBuffer(buf) || buf.length < 100) return false;
+    const isJpeg = buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF;
+    const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47;
+    return isJpeg || isPng;
+}
+
 async function fetchImageBufferDirectly(fileId) {
-    if (!driveAuthorized || !fileId) return null;
+    if (!fileId) return null;
+
+    // 1. ดึงภาพย่อคมชัด (~40-80KB) ผ่าน Google Drive thumbnailLink เพื่อลดขนาด PDF (จากเกือบ 1GB เหลือไม่กี่ MB) และป้องกันไฟล์ขาดกลางทางบนเบราว์เซอร์
+    if (driveAuthorized && drive) {
+        try {
+            const meta = await drive.files.get({
+                fileId: fileId,
+                fields: 'thumbnailLink',
+                supportsAllDrives: true
+            });
+            const rawThumb = meta && meta.data && meta.data.thumbnailLink;
+            if (rawThumb) {
+                const resizedThumb = rawThumb.replace(/=s\d+.*$/, '=s720');
+                const headers = { Accept: 'image/jpeg,image/png' };
+                try {
+                    const tokenRes = oauth2Client ? await oauth2Client.getAccessToken() : null;
+                    const token = tokenRes && (typeof tokenRes === 'string' ? tokenRes : tokenRes.token);
+                    if (token) headers.Authorization = `Bearer ${token}`;
+                } catch (_) {}
+                const thumbRes = await axios.get(resizedThumb, {
+                    responseType: 'arraybuffer',
+                    timeout: 10000,
+                    headers
+                });
+                const buf = Buffer.from(thumbRes.data);
+                if (isSupportedPdfImageBuffer(buf)) return buf;
+            }
+        } catch (_) {}
+    }
+
+    // 2. สำรอง: ดึงผ่าน Google Drive Public Thumbnail (กว้าง 720px)
+    try {
+        const pubRes = await axios.get(`https://drive.google.com/thumbnail?id=${fileId}&sz=w720`, {
+            responseType: 'arraybuffer',
+            timeout: 10000,
+            maxRedirects: 5,
+            headers: { Accept: 'image/jpeg,image/png' }
+        });
+        const buf = Buffer.from(pubRes.data);
+        if (isSupportedPdfImageBuffer(buf)) return buf;
+    } catch (_) {}
+
+    // 3. สำรองสุดท้าย: ดึงไฟล์ต้นฉบับจาก Drive API เฉพาะกรณีดึงภาพย่อไม่สำเร็จ
+    if (!driveAuthorized || !drive) return null;
     try {
         const response = await drive.files.get(
-            { fileId: fileId, alt: 'media' },
-            { responseType: 'arraybuffer' }
+            { fileId: fileId, alt: 'media', supportsAllDrives: true },
+            { responseType: 'arraybuffer', timeout: 15000 }
         );
-        return Buffer.from(response.data, 'binary');
+        const buf = Buffer.from(response.data);
+        return isSupportedPdfImageBuffer(buf) ? buf : null;
     } catch (error) {
         console.error(`❌ PDF Image Fetch Error (${fileId}):`, error.message);
         return null;
@@ -1660,8 +1714,8 @@ app.get('/api/mam/tor-tasks', checkApiAuth, async (req, res) => {
     }
 });
 
-// รองรับทั้ง JSON และ Multipart Form-Data (อัปโหลดรูปถ่ายสภาพสถานี 여러รูป + พิกัด GPS)
-app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 10), async (req, res) => {
+// รองรับทั้ง JSON และ Multipart Form-Data (อัปโหลดรูปถ่ายสภาพสถานีสูงสุด 4 รูป + พิกัด GPS)
+app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 4), async (req, res) => {
     try {
         let {
             contractYear,
@@ -1720,29 +1774,34 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 10), async (
             }
         }
 
-        // อัปโหลดรูปภาพใหม่ขึ้น Google Drive (ถ้ามีการแนบรูปมา)
-        const uploadedPhotos = [];
-        if (req.files && req.files.length > 0) {
-            const yearFolder = `ปีงบ_${yearVal}`;
-            const targetFolderId = await getTargetFolderId([yearFolder, periodLabel, basin || 'ไม่ระบุลุ่มน้ำ', cleanStationId]);
-            for (const file of req.files) {
-                const uploaded = await uploadFileToFolder(file, targetFolderId);
-                if (uploaded) uploadedPhotos.push(uploaded);
-            }
-        }
-
-        // รวมรูปเดิมที่เคยอัปโหลดไว้ (ถ้ามี) กับรูปใหม่
+        // รวมรูปเดิมที่เคยอัปโหลดไว้ (ถ้ามี) กับรูปใหม่ — บังคับไม่เกิน 4 รูปตามลำดับแรกไปสุดท้าย
         const prevDoc = await TorCheck.findOne({
             contractYear: yearVal,
             period: { $in: [periodNum, periodLabel] },
             station_id: cleanStationId
         }).lean();
 
-        const basePhotos = hasExplicitExistingPhotos
+        const rawBasePhotos = hasExplicitExistingPhotos
             ? parsedExistingPhotos
             : (prevDoc && Array.isArray(prevDoc.photos) ? prevDoc.photos : []);
+        const basePhotos = Array.isArray(rawBasePhotos) ? rawBasePhotos.slice(0, 4) : [];
 
-        const finalPhotos = [...basePhotos, ...uploadedPhotos];
+        // อัปโหลดรูปภาพใหม่ขึ้น Google Drive เฉพาะจำนวนที่ยังไม่เกิน 4 รูป
+        const uploadedPhotos = [];
+        const remainingSlots = Math.max(0, 4 - basePhotos.length);
+        const filesToUpload = (req.files && req.files.length > 0 && remainingSlots > 0)
+            ? req.files.slice(0, remainingSlots)
+            : [];
+        if (filesToUpload.length > 0) {
+            const yearFolder = `ปีงบ_${yearVal}`;
+            const targetFolderId = await getTargetFolderId([yearFolder, periodLabel, basin || 'ไม่ระบุลุ่มน้ำ', cleanStationId]);
+            for (const file of filesToUpload) {
+                const uploaded = await uploadFileToFolder(file, targetFolderId);
+                if (uploaded) uploadedPhotos.push(uploaded);
+            }
+        }
+
+        const finalPhotos = [...basePhotos, ...uploadedPhotos].slice(0, 4);
 
         const inspectorInfo = await extractInspectorInfo(req);
         const recordData = {
@@ -1900,6 +1959,8 @@ app.get('/api/report/summary-meta', checkApiAuth, async (req, res) => {
 // ===============================================
 app.get('/api/report/pdf', async (req, res) => {
     try {
+        req.setTimeout(0);
+        res.setTimeout(0);
         const year = req.query.year || 'all';
         const term = req.query.term || 'all';
         const basin = req.query.basin || 'all';

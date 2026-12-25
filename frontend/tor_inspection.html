@@ -228,18 +228,23 @@
                 <i class="ph-fill ph-navigation-arrow"></i> <span>ระบบกำลังค้นหาพิกัด GPS อัตโนมัติ...</span>
             </div>
 
-            <!-- ส่วนอัปโหลดรูปภาพสภาพสถานี (เลือกได้หลายรูป) -->
+            <!-- ส่วนอัปโหลดรูปภาพสภาพสถานี (บังคับสูงสุด 4 รูป เพื่อให้อัปโหลดเร็วและตรงตามรายงาน PDF) -->
             <div class="border-t-2 border-slate-100 pt-5">
-                <label class="text-xs md:text-sm font-extrabold text-slate-700 block mb-2">
-                    <i class="ph-fill ph-camera text-teal-500 text-lg"></i> ภาพถ่ายสภาพสถานีและอุปกรณ์ (เลือกได้หลายรูป สูงสุด 10 รูป)
-                </label>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <label class="text-xs md:text-sm font-extrabold text-slate-700 flex items-center gap-1.5">
+                        <i class="ph-fill ph-camera text-teal-500 text-lg"></i> ภาพถ่ายสภาพสถานีและอุปกรณ์ (บังคับสูงสุด 4 รูป)
+                    </label>
+                    <span id="photoTotalBadge" class="text-[11px] font-extrabold px-2.5 py-1 rounded-xl bg-teal-50 text-teal-700 border border-teal-200">
+                        รวมทั้งหมด 0 / 4 รูป
+                    </span>
+                </div>
 
-                <label for="stationPhotosInput" class="cursor-pointer block border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/40 hover:bg-teal-50 rounded-2xl p-6 text-center transition-all">
+                <label id="photoDropzoneLabel" for="stationPhotosInput" class="cursor-pointer block border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/40 hover:bg-teal-50 rounded-2xl p-6 text-center transition-all">
                     <div class="w-12 h-12 rounded-2xl bg-teal-100 text-teal-600 flex items-center justify-center mx-auto mb-2 text-2xl">
                         <i class="ph-bold ph-upload-simple"></i>
                     </div>
-                    <span class="block text-sm font-extrabold text-teal-800">แตะเพื่อเลือกรูปภาพ หรือถ่ายภาพสภาพสถานี</span>
-                    <span class="block text-[11px] font-bold text-slate-400 mt-0.5">รองรับการเลือกพร้อมกันหลายรูป (JPG, PNG)</span>
+                    <span id="photoDropzoneTitle" class="block text-sm font-extrabold text-teal-800">แตะเพื่อเลือกรูปภาพ หรือถ่ายภาพสภาพสถานี</span>
+                    <span id="photoDropzoneSub" class="block text-[11px] font-bold text-slate-400 mt-0.5">อัปโหลดได้สูงสุด 4 รูป (เรียงลำดับรูปที่ 1 ถึง 4 ลงรายงาน PDF • รองรับ JPG, PNG)</span>
                     <input type="file" id="stationPhotosInput" accept="image/*" multiple onchange="handlePhotoSelect(event)" class="hidden">
                 </label>
 
@@ -369,6 +374,7 @@
         let currentEvaluations = [];
         let currentMamRecordId = '';
         let hasFetchedStation = false;
+        const MAX_STATION_PHOTOS = 4;
         let selectedPhotoFiles = [];
         let savedExistingPhotos = [];
         let standardChecks = {
@@ -600,16 +606,56 @@
             );
         }
 
-        // ฟังก์ชันจัดการการเลือกรูปภาพหลายรูป
+        function updatePhotoLimitUI() {
+            const total = savedExistingPhotos.length + selectedPhotoFiles.length;
+            const remaining = Math.max(0, MAX_STATION_PHOTOS - total);
+            const badge = document.getElementById('photoTotalBadge');
+            const dropLabel = document.getElementById('photoDropzoneLabel');
+            const dropTitle = document.getElementById('photoDropzoneTitle');
+            const dropSub = document.getElementById('photoDropzoneSub');
+            const input = document.getElementById('stationPhotosInput');
+
+            if (badge) {
+                badge.textContent = `รวมทั้งหมด ${total} / ${MAX_STATION_PHOTOS} รูป`;
+                badge.className = total >= MAX_STATION_PHOTOS
+                    ? 'text-[11px] font-extrabold px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-700 border border-emerald-300'
+                    : 'text-[11px] font-extrabold px-2.5 py-1 rounded-xl bg-teal-50 text-teal-700 border border-teal-200';
+            }
+            if (input) input.disabled = remaining === 0;
+            if (dropLabel) {
+                if (remaining === 0) {
+                    dropLabel.className = 'cursor-not-allowed block border-2 border-dashed border-slate-300 bg-slate-100/80 rounded-2xl p-5 text-center opacity-75';
+                } else {
+                    dropLabel.className = 'cursor-pointer block border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/40 hover:bg-teal-50 rounded-2xl p-6 text-center transition-all';
+                }
+            }
+            if (dropTitle) {
+                dropTitle.textContent = remaining === 0
+                    ? `ครบจำนวนสูงสุด ${MAX_STATION_PHOTOS} รูปแล้ว`
+                    : `แตะเพื่อเลือกรูปภาพ หรือถ่ายภาพสภาพสถานี (เพิ่มได้อีก ${remaining} รูป)`;
+            }
+            if (dropSub) {
+                dropSub.textContent = remaining === 0
+                    ? 'หากต้องการเปลี่ยนรูป กรุณากดลบรูปเดิมหรือรูปที่เลือกไว้ก่อน'
+                    : `อัปโหลดได้สูงสุด ${MAX_STATION_PHOTOS} รูป (เรียงลำดับรูปที่ 1 ถึง ${MAX_STATION_PHOTOS} ลงรายงาน PDF • รองรับ JPG, PNG)`;
+            }
+        }
+
+        // ฟังก์ชันจัดการการเลือกรูปภาพ (บังคับรวมทั้งหมดไม่เกิน 4 รูป)
         function handlePhotoSelect(event) {
             const files = Array.from(event.target.files || []);
             if (files.length === 0) return;
 
-            const combined = [...selectedPhotoFiles, ...files];
-            if (combined.length > 10) {
-                alert('อัปโหลดได้สูงสุด 10 รูปต่อครั้ง ระบบจะเลือก 10 รูปแรกให้โดยอัตโนมัติ');
+            const remaining = Math.max(0, MAX_STATION_PHOTOS - savedExistingPhotos.length - selectedPhotoFiles.length);
+            if (remaining <= 0) {
+                alert(`อัปโหลดรูปภาพได้สูงสุด ${MAX_STATION_PHOTOS} รูปต่อสถานี หากต้องการเปลี่ยนรูป กรุณาลบรูปที่ไม่ต้องการออกก่อนครับ`);
+                event.target.value = '';
+                return;
             }
-            selectedPhotoFiles = combined.slice(0, 10);
+            if (files.length > remaining) {
+                alert(`อัปโหลดได้สูงสุด ${MAX_STATION_PHOTOS} รูปต่อสถานี ระบบเลือกเพิ่มให้อีก ${remaining} รูปแรกตามลำดับครับ`);
+            }
+            selectedPhotoFiles = [...selectedPhotoFiles, ...files.slice(0, remaining)];
             event.target.value = '';
             renderNewPhotoPreviews();
         }
@@ -618,6 +664,8 @@
             const section = document.getElementById('newPhotoPreviewSection');
             const grid = document.getElementById('newPhotoPreviewGrid');
             const countSpan = document.getElementById('newPhotoCount');
+
+            updatePhotoLimitUI();
 
             if (selectedPhotoFiles.length === 0) {
                 section.classList.add('hidden');
@@ -630,6 +678,7 @@
             grid.innerHTML = '';
 
             selectedPhotoFiles.forEach((file, idx) => {
+                const orderNum = savedExistingPhotos.length + idx + 1;
                 const div = document.createElement('div');
                 div.className = 'relative rounded-xl overflow-hidden border-2 border-teal-200 bg-slate-50 h-24';
                 grid.appendChild(div);
@@ -638,6 +687,7 @@
                 reader.onload = (e) => {
                     div.innerHTML = `
                         <img src="${e.target.result}" class="w-full h-full object-cover">
+                        <span class="absolute bottom-1 left-1 bg-teal-600/90 text-white text-[10px] font-black px-1.5 py-0.5 rounded">รูปที่ ${orderNum}</span>
                         <button type="button" onclick="removeNewPhoto(${idx})"
                                 class="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-500 text-white text-xs flex items-center justify-center shadow">
                             <i class="ph-bold ph-x"></i>
@@ -663,6 +713,8 @@
             const section = document.getElementById('existingPhotosSection');
             const grid = document.getElementById('existingPhotosGrid');
 
+            updatePhotoLimitUI();
+
             if (!savedExistingPhotos || savedExistingPhotos.length === 0) {
                 section.classList.add('hidden');
                 grid.innerHTML = '';
@@ -680,6 +732,7 @@
                 div.innerHTML = `
                     <img src="${safeEscape(imgUrl)}" class="w-full h-full object-cover"
                          onerror="this.src='https://placehold.co/200x150?text=Photo'">
+                    <span class="absolute bottom-1 left-1 bg-sky-600/90 text-white text-[10px] font-black px-1.5 py-0.5 rounded">รูปที่ ${idx + 1}</span>
                     <button type="button" onclick="removeExistingPhoto(${idx})" title="ลบรูปนี้"
                             class="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-500 text-white text-xs flex items-center justify-center shadow">
                         <i class="ph-bold ph-trash"></i>
@@ -692,6 +745,7 @@
         function removeExistingPhoto(idx) {
             savedExistingPhotos.splice(idx, 1);
             renderExistingPhotos();
+            renderNewPhotoPreviews();
         }
 
         async function onBasinChange() {
@@ -871,8 +925,9 @@
                     document.getElementById('inspectorNote').value = savedCheck.inspector_note || '';
                     if (savedCheck.lat) document.getElementById('latInput').value = savedCheck.lat;
                     if (savedCheck.lon) document.getElementById('lonInput').value = savedCheck.lon;
-                    savedExistingPhotos = Array.isArray(savedCheck.photos) ? [...savedCheck.photos] : [];
+                    savedExistingPhotos = Array.isArray(savedCheck.photos) ? savedCheck.photos.slice(0, MAX_STATION_PHOTOS) : [];
                     renderExistingPhotos();
+                    renderNewPhotoPreviews();
                     savedBanner.classList.remove('hidden');
                 } else {
                     standardChecks = { clean: 'True', calib_wl: 'True', calib_r: 'True', power: 'True' };
@@ -881,6 +936,7 @@
                     document.getElementById('inspectorNote').value = '';
                     savedExistingPhotos = [];
                     renderExistingPhotos();
+                    renderNewPhotoPreviews();
                 }
 
                 currentEvaluations = extraTasksOnly.map((t, idx) => {

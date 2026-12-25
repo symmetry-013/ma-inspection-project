@@ -86,6 +86,18 @@
             border-color: #bae6fd;
             box-shadow: 0 8px 20px -5px rgba(14, 165, 233, 0.08);
         }
+
+        .cat-section-card {
+            border-radius: 22px;
+            overflow: hidden;
+            transition: all 0.2s ease;
+        }
+        .cat-tab-btn {
+            transition: all 0.15s ease;
+        }
+        .cat-tab-btn:active {
+            transform: scale(0.97);
+        }
     </style>
 </head>
 <body class="antialiased min-h-screen flex flex-col pb-12">
@@ -171,8 +183,12 @@
                     <i class="ph-bold ph-list-magnifying-glass text-emerald-500 text-xl"></i> รายการอุปกรณ์ในสถานีปัจจุบัน
                 </h2>
                 <div id="quickActionButtons" class="hidden flex-wrap items-center gap-2">
+                    <button type="button" id="btnToggleAllGroups" onclick="toggleAllGroupsCollapse()"
+                            class="text-xs font-extrabold bg-slate-50 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded-xl border border-slate-200 transition-all flex items-center gap-1">
+                        <i class="ph-bold ph-arrows-in-line-vertical"></i> ย่อทั้งหมด
+                    </button>
                     <button type="button" onclick="setAllEquipmentStatus('ปกติ')"
-                            class="text-xs font-extrabold bg-emerald-50 hover:bg-emerald-500 text-emerald-700 hover:text-white px-3 py-1.5 rounded-xl border border-emerald-200 transition-all">
+                            class="text-xs font-extrabold bg-emerald-50 hover:bg-emerald-500 text-emerald-700 hover:text-white px-3 py-1.5 rounded-xl border border-emerald-200 transition-all flex items-center gap-1">
                         <i class="ph-bold ph-check-circle"></i> ตั้งเป็น "ปกติ" ทั้งหมด
                     </button>
                 </div>
@@ -183,6 +199,9 @@
                 <i class="ph-fill ph-info text-sky-500 text-lg shrink-0"></i>
                 <span id="savedRecordText">พบข้อมูลการตรวจเช็คที่เคยบันทึกไว้ในงวดนี้ ระบบได้โหลดค่าเดิมมาแสดงให้แล้ว</span>
             </div>
+
+            <!-- แถบเลือกหมวดหมู่อุปกรณ์ (แยก 10 หมวดหมู่หลักเพื่อตรวจเช็คหน้างานได้ง่าย) -->
+            <div id="categoryFilterBar" class="hidden mb-5 p-3.5 md:p-4 rounded-2xl bg-slate-50/90 border-2 border-slate-200 space-y-3"></div>
 
             <!-- พื้นที่แสดงรายการอุปกรณ์ -->
             <div id="equipmentListContainer" class="space-y-4">
@@ -256,6 +275,106 @@
         ];
         let currentGpsText = '';
         let hasFetchedStation = false;
+        let activeEquipmentGroup = 'all';
+        let collapsedGroups = {};
+
+        // 10 หมวดหมู่อุปกรณ์สำหรับแยกตรวจสอบหน้างาน (เรียงตามลำดับใช้งานจริง)
+        const EQUIPMENT_GROUPS = [
+            { id: 'rtu',          label: 'RTU',            icon: 'ph-cpu',             style: 'indigo' },
+            { id: 'modem',        label: 'Modem',          icon: 'ph-wifi-high',       style: 'sky' },
+            { id: 'power_supply', label: 'Power Supply',   icon: 'ph-plug-charging',   style: 'amber' },
+            { id: 'data_logger',  label: 'Data Logger',    icon: 'ph-hard-drives',     style: 'violet' },
+            { id: 'water_sensor', label: 'เครื่องวัดน้ำ',    icon: 'ph-waves',           style: 'blue' },
+            { id: 'rain_sensor',  label: 'เครื่องวัดน้ำฝน',  icon: 'ph-cloud-rain',      style: 'cyan' },
+            { id: 'battery',      label: 'Battery',        icon: 'ph-battery-charging', style: 'emerald' },
+            { id: 'cctv',         label: 'กล้อง CCTV',     icon: 'ph-security-camera', style: 'rose' },
+            { id: 'air_sling',    label: 'ท่อลม สายสลิง',  icon: 'ph-link-simple',     style: 'teal' },
+            { id: 'other',        label: 'อื่นๆ',          icon: 'ph-squares-four',    style: 'slate' }
+        ];
+
+        const GROUP_STYLE_MAP = {
+            indigo:  { tabActive: 'bg-indigo-600 text-white border-indigo-700 shadow-sm', tabIdle: 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50', sectionBorder: 'border-indigo-200', headerBg: 'bg-indigo-50/90 hover:bg-indigo-100/80', iconBox: 'bg-indigo-600 text-white', titleText: 'text-indigo-900', countPill: 'bg-indigo-100 text-indigo-800 border-indigo-200', cardBadge: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+            sky:     { tabActive: 'bg-sky-600 text-white border-sky-700 shadow-sm',       tabIdle: 'bg-white text-sky-700 border-sky-200 hover:bg-sky-50',       sectionBorder: 'border-sky-200',    headerBg: 'bg-sky-50/90 hover:bg-sky-100/80',       iconBox: 'bg-sky-600 text-white',    titleText: 'text-sky-900',    countPill: 'bg-sky-100 text-sky-800 border-sky-200',       cardBadge: 'bg-sky-50 text-sky-700 border-sky-200' },
+            amber:   { tabActive: 'bg-amber-500 text-white border-amber-600 shadow-sm',   tabIdle: 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50', sectionBorder: 'border-amber-200',  headerBg: 'bg-amber-50/90 hover:bg-amber-100/80',   iconBox: 'bg-amber-500 text-white',  titleText: 'text-amber-900',  countPill: 'bg-amber-100 text-amber-800 border-amber-200', cardBadge: 'bg-amber-50 text-amber-800 border-amber-200' },
+            violet:  { tabActive: 'bg-violet-600 text-white border-violet-700 shadow-sm', tabIdle: 'bg-white text-violet-700 border-violet-200 hover:bg-violet-50', sectionBorder: 'border-violet-200', headerBg: 'bg-violet-50/90 hover:bg-violet-100/80', iconBox: 'bg-violet-600 text-white', titleText: 'text-violet-900', countPill: 'bg-violet-100 text-violet-800 border-violet-200', cardBadge: 'bg-violet-50 text-violet-700 border-violet-200' },
+            blue:    { tabActive: 'bg-blue-600 text-white border-blue-700 shadow-sm',     tabIdle: 'bg-white text-blue-700 border-blue-200 hover:bg-blue-50',    sectionBorder: 'border-blue-200',   headerBg: 'bg-blue-50/90 hover:bg-blue-100/80',     iconBox: 'bg-blue-600 text-white',   titleText: 'text-blue-900',   countPill: 'bg-blue-100 text-blue-800 border-blue-200',    cardBadge: 'bg-blue-50 text-blue-700 border-blue-200' },
+            cyan:    { tabActive: 'bg-cyan-600 text-white border-cyan-700 shadow-sm',     tabIdle: 'bg-white text-cyan-700 border-cyan-200 hover:bg-cyan-50',    sectionBorder: 'border-cyan-200',   headerBg: 'bg-cyan-50/90 hover:bg-cyan-100/80',     iconBox: 'bg-cyan-600 text-white',   titleText: 'text-cyan-900',   countPill: 'bg-cyan-100 text-cyan-800 border-cyan-200',    cardBadge: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
+            emerald: { tabActive: 'bg-emerald-600 text-white border-emerald-700 shadow-sm', tabIdle: 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50', sectionBorder: 'border-emerald-200', headerBg: 'bg-emerald-50/90 hover:bg-emerald-100/80', iconBox: 'bg-emerald-600 text-white', titleText: 'text-emerald-900', countPill: 'bg-emerald-100 text-emerald-800 border-emerald-200', cardBadge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+            rose:    { tabActive: 'bg-rose-600 text-white border-rose-700 shadow-sm',     tabIdle: 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50',    sectionBorder: 'border-rose-200',   headerBg: 'bg-rose-50/90 hover:bg-rose-100/80',     iconBox: 'bg-rose-600 text-white',   titleText: 'text-rose-900',   countPill: 'bg-rose-100 text-rose-800 border-rose-200',    cardBadge: 'bg-rose-50 text-rose-700 border-rose-200' },
+            teal:    { tabActive: 'bg-teal-600 text-white border-teal-700 shadow-sm',     tabIdle: 'bg-white text-teal-700 border-teal-200 hover:bg-teal-50',    sectionBorder: 'border-teal-200',   headerBg: 'bg-teal-50/90 hover:bg-teal-100/80',     iconBox: 'bg-teal-600 text-white',   titleText: 'text-teal-900',   countPill: 'bg-teal-100 text-teal-800 border-teal-200',    cardBadge: 'bg-teal-50 text-teal-700 border-teal-200' },
+            slate:   { tabActive: 'bg-slate-700 text-white border-slate-800 shadow-sm',   tabIdle: 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100', sectionBorder: 'border-slate-200',  headerBg: 'bg-slate-100/90 hover:bg-slate-200/70',  iconBox: 'bg-slate-600 text-white',  titleText: 'text-slate-800',  countPill: 'bg-slate-200 text-slate-700 border-slate-300', cardBadge: 'bg-slate-100 text-slate-700 border-slate-200' }
+        };
+
+        // จัดหมวดหมู่อุปกรณ์จากข้อมูล MAM เข้าสู่ 10 หมวดหลัก (เช็คตามลำดับความจำเพาะเพื่อป้องกันการทับซ้อน)
+        function classifyEquipmentGroup(item) {
+            const rawCat = String((item && item.category) || '').trim();
+            const fallbackText = (!rawCat || rawCat === '-')
+                ? `${(item && item.brand) || ''} ${(item && item.model) || ''}`.trim()
+                : rawCat;
+            const text = fallbackText.toLowerCase();
+            if (!text) return 'other';
+
+            // 1. RTU (ตรวจก่อน Modem และ Power Supply เพื่อไม่ให้ RTU GPRS / RTU POWER หลุดหมวด)
+            if (/\brtu\b/i.test(text) || text.includes('rtu ') || /\bplc\b/i.test(text) ||
+                ['cpu module', 'ai module', 'di module', 'do module', 'i/o module', 'gprs module', 'power module'].some(k => text.includes(k))) {
+                return 'rtu';
+            }
+
+            // 2. เครื่องวัดน้ำฝน (ตรวจก่อนเครื่องวัดน้ำเพื่อไม่ให้ "น้ำฝน" ถูกจับเป็น "น้ำ")
+            if (['น้ำฝน', 'ปริมาณฝน', 'rain', 'tipping'].some(k => text.includes(k))) {
+                return 'rain_sensor';
+            }
+
+            // 3. เครื่องวัดน้ำ (ระดับน้ำ / ปริมาณน้ำ / คุณภาพน้ำ — ไม่รวมเสาวัดและแผ่นวัดระดับน้ำ)
+            const isStaffGauge = text.includes('เสาวัด') || text.includes('แผ่นวัด');
+            if (!isStaffGauge && [
+                'เครื่องวัดระดับน้ำ', 'เครื่องวัดปริมาณน้ำ', 'เครื่องวัดคุณภาพน้ำ', 'เครื่องวัดน้ำ',
+                'water level', 'water quality', 'flow', 'discharge', 'radar', 'bubble', 'ultrasonic', 'adcp'
+            ].some(k => text.includes(k))) {
+                return 'water_sensor';
+            }
+
+            // 4. Modem
+            if (['edge/gprs', 'modem', 'router', 'โมเด็ม', 'gprs', 'aircard'].some(k => text.includes(k)) ||
+                /\b(4g|5g|gsm)\b/i.test(text)) {
+                return 'modem';
+            }
+
+            // 5. Power Supply (รวม Solar Charger / Solar cell / UPS)
+            if (['powersupply', 'power supply', 'solar', 'charger', 'โซลาร์', 'โซล่า', 'แหล่งจ่ายไฟ', 'เพาเวอร์ซัพพลาย', 'จ่ายไฟ'].some(k => text.includes(k)) ||
+                /\b(ups|psu)\b/i.test(text)) {
+                return 'power_supply';
+            }
+
+            // 6. Data Logger
+            if (['data logger', 'datalogger', 'logger', 'บันทึกข้อมูล'].some(k => text.includes(k))) {
+                return 'data_logger';
+            }
+
+            // 7. Battery
+            if (['battery', 'แบต', 'แบตเตอรี่'].some(k => text.includes(k))) {
+                return 'battery';
+            }
+
+            // 8. กล้อง CCTV
+            if (['cctv', 'กล้อง', 'camera', 'ip cam'].some(k => text.includes(k)) || /\bnvr\b/i.test(text)) {
+                return 'cctv';
+            }
+
+            // 9. ท่อลม สายสลิง
+            if (['ท่อลม', 'สลิง', 'สายสลิง', 'sling', 'air tube', 'air pipe', 'ท่ออากาศ'].some(k => text.includes(k))) {
+                return 'air_sling';
+            }
+
+            // 10. อื่นๆ
+            return 'other';
+        }
+
+        function getDefaultMamCategoryForGroup(groupId) {
+            if (!groupId || groupId === 'all') return mamCategoriesList[0] || '';
+            const match = mamCategoriesList.find(cat => classifyEquipmentGroup({ category: cat }) === groupId);
+            return match || '';
+        }
 
         const PHOTO_SLOTS = [
             { slot: 0, title: 'รูปที่ 1: ภาพรวมอุปกรณ์', icon: 'ph-image' },
@@ -456,6 +575,7 @@
             const quickBtns = document.getElementById('quickActionButtons');
             const noteSection = document.getElementById('inspectorNoteSection');
             const savedBanner = document.getElementById('savedRecordBanner');
+            const filterBar = document.getElementById('categoryFilterBar');
             const addMissingSection = document.getElementById('addMissingSection');
 
             btnFetch.disabled = true;
@@ -468,9 +588,12 @@
             quickBtns.classList.add('hidden');
             noteSection.classList.add('hidden');
             savedBanner.classList.add('hidden');
+            filterBar.classList.add('hidden');
             addMissingSection.classList.add('hidden');
             btnSave.disabled = true;
             hasFetchedStation = false;
+            activeEquipmentGroup = 'all';
+            collapsedGroups = {};
 
             try {
                 const url = `${API_BASE}/api/mam/equipment?year=${encodeURIComponent(year)}&period=${encodeURIComponent(period)}&basin=${encodeURIComponent(basin)}&station=${encodeURIComponent(station)}`;
@@ -643,10 +766,348 @@
             </div>`;
         }
 
+        function selectEquipmentGroup(groupId) {
+            activeEquipmentGroup = groupId || 'all';
+            if (activeEquipmentGroup !== 'all') {
+                collapsedGroups[activeEquipmentGroup] = false;
+            }
+            renderEquipmentCards();
+        }
+
+        function toggleGroupCollapse(groupId) {
+            collapsedGroups[groupId] = !collapsedGroups[groupId];
+            renderEquipmentCards();
+        }
+
+        function toggleAllGroupsCollapse() {
+            const nonEmptyGroupIds = EQUIPMENT_GROUPS
+                .filter(g => currentEquipmentItems.some(it => classifyEquipmentGroup(it) === g.id))
+                .map(g => g.id);
+            const allCollapsed = nonEmptyGroupIds.length > 0 && nonEmptyGroupIds.every(id => collapsedGroups[id]);
+            nonEmptyGroupIds.forEach(id => {
+                collapsedGroups[id] = !allCollapsed;
+            });
+            renderEquipmentCards();
+        }
+
+        function setGroupEquipmentStatus(groupId, status) {
+            currentEquipmentItems.forEach(it => {
+                if (!it.is_added_missing && classifyEquipmentGroup(it) === groupId) {
+                    it.inspected_status = status;
+                    it.is_wrong_info = (status === 'แก้ไขข้อมูล');
+                }
+            });
+            renderEquipmentCards();
+        }
+
+        function updateAddedItemCategory(idx, val) {
+            if (!currentEquipmentItems[idx]) return;
+            if (val === '__OTHER__') {
+                currentEquipmentItems[idx]._is_custom_category = true;
+                if (mamCategoriesList.includes(currentEquipmentItems[idx].category)) {
+                    currentEquipmentItems[idx].category = '';
+                }
+                collapsedGroups.other = false;
+                renderEquipmentCards();
+                setTimeout(() => {
+                    const customInput = document.getElementById(`custom-cat-input-${idx}`);
+                    if (customInput) customInput.focus();
+                }, 30);
+                return;
+            }
+            currentEquipmentItems[idx]._is_custom_category = false;
+            currentEquipmentItems[idx].category = val;
+            const newGroup = classifyEquipmentGroup(currentEquipmentItems[idx]);
+            if (activeEquipmentGroup !== 'all' && activeEquipmentGroup !== newGroup) {
+                activeEquipmentGroup = newGroup;
+            }
+            collapsedGroups[newGroup] = false;
+            renderEquipmentCards();
+        }
+
+        function syncAddedCustomCategory(idx) {
+            if (!currentEquipmentItems[idx]) return;
+            currentEquipmentItems[idx].category = String(currentEquipmentItems[idx].category || '').trim();
+        }
+
+        function renderSingleEquipmentCard(item, idx, groupDef) {
+            const st = normalizeStatusValue(item.inspected_status);
+            const isNormal = st === 'ปกติ';
+            const isBroken = st === 'ขัดข้อง';
+            const isEditInfo = st === 'แก้ไขข้อมูล';
+            const isMissing = st === 'หายไป';
+            const gStyle = GROUP_STYLE_MAP[(groupDef && groupDef.style) || 'slate'] || GROUP_STYLE_MAP.slate;
+
+            // การ์ดสำหรับ "อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM / อุปกรณ์ที่หายไป)"
+            if (item.is_added_missing === true) {
+                const isCustomCat = Boolean(item._is_custom_category) ||
+                    (Boolean(item.category && String(item.category).trim() !== '') && !mamCategoriesList.includes(item.category));
+
+                const catOptions = [
+                    '<option value="">-- เลือกตัวอุปกรณ์จากฐานข้อมูล MAM --</option>',
+                    ...mamCategoriesList.map(c => `<option value="${safeEscape(c)}" ${(!isCustomCat && item.category === c) ? 'selected' : ''}>${safeEscape(c)}</option>`),
+                    `<option value="__OTHER__" ${isCustomCat ? 'selected' : ''}>อื่นๆ (พิมพ์ระบุชื่ออุปกรณ์เอง)</option>`
+                ].join('');
+
+                const customCatInputHtml = isCustomCat ? `
+                    <input type="text" id="custom-cat-input-${idx}" value="${safeEscape(item.category || '')}"
+                           oninput="updateItemField(${idx}, 'category', this.value)"
+                           onblur="syncAddedCustomCategory(${idx})"
+                           placeholder="พิมพ์ชื่ออุปกรณ์ใหม่ เช่น กล่องแปลงสัญญาณ, เสาอากาศ..."
+                           class="w-full mt-2 p-2.5 text-xs rounded-xl puffy-input bg-amber-50/70 border-amber-300 text-amber-900">` : '';
+
+                return `
+                <div id="equip-card-${idx}" class="equip-item-card p-4 md:p-5 border-rose-300 bg-rose-50/20">
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-rose-200">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded">#${idx + 1}</span>
+                            <span class="bg-rose-100 text-rose-700 border border-rose-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg">
+                                <i class="ph-fill ph-plus-circle"></i> อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM)
+                            </span>
+                            ${groupDef ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${gStyle.cardBadge}"><i class="ph-bold ${groupDef.icon}"></i> ${safeEscape(groupDef.label)}</span>` : ''}
+                        </div>
+                        <button type="button" onclick="removeAddedEquipmentItem(${idx})"
+                                class="text-xs font-extrabold text-rose-600 hover:bg-rose-600 hover:text-white px-2.5 py-1 rounded-xl border border-rose-200 transition-all flex items-center gap-1">
+                            <i class="ph-bold ph-trash"></i> ลบรายการนี้
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-3">
+                        <div>
+                            <label class="text-[11px] font-extrabold text-slate-600 block mb-1">1. ตัวอุปกรณ์ (จาก DB mam_equipment) <span class="text-rose-500">*</span></label>
+                            <select onchange="updateAddedItemCategory(${idx}, this.value)" class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
+                                ${catOptions}
+                            </select>
+                            ${customCatInputHtml}
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-extrabold text-slate-600 block mb-1">2. สถานะ <span class="text-rose-500">*</span></label>
+                            <select onchange="updateItemStatus(${idx}, this.value)" class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
+                                <option value="หายไป" ${st === 'หายไป' ? 'selected' : ''}>หายไป (ไม่พบใน MAM / สูญหาย)</option>
+                                <option value="ปกติ" ${st === 'ปกติ' ? 'selected' : ''}>ปกติ</option>
+                                <option value="ขัดข้อง" ${st === 'ขัดข้อง' ? 'selected' : ''}>ขัดข้อง</option>
+                                <option value="แก้ไขข้อมูล" ${st === 'แก้ไขข้อมูล' ? 'selected' : ''}>แก้ไขข้อมูล</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-extrabold text-slate-600 block mb-1">3. ยี่ห้อ (กรอกเอง)</label>
+                            <input type="text" value="${safeEscape(item.brand || '')}"
+                                   oninput="updateItemField(${idx}, 'brand', this.value)"
+                                   placeholder="เช่น TBOX, HANWHA, KISTERS..."
+                                   class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-extrabold text-slate-600 block mb-1">4. รุ่น (กรอกเอง)</label>
+                            <input type="text" value="${safeEscape(item.model || '')}"
+                                   oninput="updateItemField(${idx}, 'model', this.value)"
+                                   placeholder="เช่น MS-CPU32, QNO-6072R..."
+                                   class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-extrabold text-slate-600 block mb-1">5. S/N (กรอกเอง)</label>
+                            <input type="text" value="${safeEscape(item.serial_number || '')}"
+                                   oninput="updateItemField(${idx}, 'serial_number', this.value)"
+                                   placeholder="ระบุ Serial Number..."
+                                   class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white font-mono">
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-extrabold text-slate-600 block mb-1">6. จุดติดตั้ง (พิกัด GPS ปัจจุบัน)</label>
+                            <div class="flex gap-1.5">
+                                <input type="text" value="${safeEscape(item.location_point || '')}"
+                                       oninput="updateItemField(${idx}, 'location_point', this.value)"
+                                       placeholder="Lat, Lon"
+                                       class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white font-mono">
+                                <button type="button" onclick="fetchCurrentGps(${idx})" title="ดึงพิกัด GPS ปัจจุบัน"
+                                        class="px-2.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-bold shrink-0">
+                                    <i class="ph-bold ph-crosshair text-base"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="sm:col-span-2 lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">วัน-เวลาที่บันทึก/ติดตั้งจริง</label>
+                                <input type="text" value="${safeEscape(item.install_date || '')}"
+                                       oninput="updateItemField(${idx}, 'install_date', this.value)"
+                                       class="w-full p-2.5 text-xs rounded-xl puffy-input bg-amber-50/70 border-amber-200 text-amber-900 font-mono">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">หมายเหตุแจ้งผู้รับจ้าง</label>
+                                <input type="text" value="${safeEscape(item.inspected_remark || '')}"
+                                       oninput="updateItemRemark(${idx}, this.value)"
+                                       placeholder="เช่น พบติดตั้งหน้างานแต่ไม่มีใน MAM / อุปกรณ์สูญหาย..."
+                                       class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
+                            </div>
+                        </div>
+                    </div>
+
+                    ${render3PhotoSlotsBox(idx, item)}
+                </div>`;
+            }
+
+            // การ์ดสำหรับอุปกรณ์ปกติจากฐานข้อมูล MAM
+            const mamBadgeClass = (item.mam_status === 'ใช้งานได้' || item.mam_status === 'ปกติ')
+                ? 'bg-emerald-50 text-emerald-600 border-emerald-200'
+                : 'bg-rose-50 text-rose-600 border-rose-200';
+            const installDateDisplay = (item.install_date && String(item.install_date).trim() !== '') ? item.install_date : '-';
+
+            let editInfoBox = '';
+            if (isEditInfo) {
+                editInfoBox = `
+                <div class="mt-3 p-3.5 rounded-2xl bg-amber-50/80 border-2 border-amber-200 space-y-2">
+                    <div class="text-xs font-extrabold text-amber-800 flex items-center gap-1.5">
+                        <i class="ph-fill ph-star text-rose-500"></i> ระบุข้อมูลที่ถูกต้องหน้างาน (กรณีข้อมูล MAM ยี่ห้อ/รุ่น/S/N ผิด)
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input type="text" value="${safeEscape(item.corrected_brand || '')}"
+                               oninput="updateItemField(${idx}, 'corrected_brand', this.value)"
+                               placeholder="ยี่ห้อที่ถูกต้อง..."
+                               class="p-2 text-xs rounded-xl puffy-input bg-white">
+                        <input type="text" value="${safeEscape(item.corrected_model || '')}"
+                               oninput="updateItemField(${idx}, 'corrected_model', this.value)"
+                               placeholder="รุ่นที่ถูกต้อง..."
+                               class="p-2 text-xs rounded-xl puffy-input bg-white">
+                        <input type="text" value="${safeEscape(item.corrected_sn || '')}"
+                               oninput="updateItemField(${idx}, 'corrected_sn', this.value)"
+                               placeholder="Serial No. ที่ถูกต้อง..."
+                               class="p-2 text-xs rounded-xl puffy-input bg-white">
+                    </div>
+                </div>`;
+            }
+
+            const missingPhotosBox = isMissing ? render3PhotoSlotsBox(idx, item) : '';
+
+            return `
+            <div id="equip-card-${idx}" class="equip-item-card p-4 md:p-5 ${isMissing ? 'border-rose-300 bg-rose-50/20' : (isEditInfo ? 'border-amber-300 bg-amber-50/15' : '')}">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 mb-3 border-b border-slate-100">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2 mb-1">
+                            <span class="bg-sky-500 text-white text-[10px] font-black px-2 py-0.5 rounded">#${idx + 1}</span>
+                            <span class="text-sm md:text-base font-extrabold text-slate-800">${safeEscape(item.category || '-')}</span>
+                            ${isEditInfo ? '<span class="text-rose-500 text-sm" title="ข้อมูลยี่ห้อ/รุ่น/S/N ผิด">★</span>' : ''}
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded border ${mamBadgeClass}">
+                                สถานะ MAM เดิม: ${safeEscape(item.mam_status || '-')}
+                            </span>
+                        </div>
+                        <div class="text-xs font-semibold text-slate-500 flex flex-wrap gap-x-4 gap-y-1.5 mt-1.5">
+                            <span><b>ยี่ห้อ:</b> ${safeEscape(item.brand || '-')}</span>
+                            <span><b>รุ่น:</b> ${safeEscape(item.model || '-')}</span>
+                            <span><b>S/N:</b> <span class="font-mono text-sky-600 font-bold">${safeEscape(item.serial_number || '-')}</span></span>
+                            <span><b>จุดติดตั้ง:</b> ${safeEscape(item.location_point || '-')}</span>
+                            <span class="inline-flex items-center gap-1 bg-amber-50 text-amber-800 px-2 py-0.5 rounded-lg border border-amber-200">
+                                <i class="ph-bold ph-calendar-blank text-amber-500"></i>
+                                <b>วันติดตั้ง:</b> ${safeEscape(installDateDisplay)}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- ปุ่มเลือกสถานะหน้างาน 4 รูปแบบ (ตรงตามรายงาน PDF) -->
+                    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="updateItemStatus(${idx}, 'ปกติ')"
+                                class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isNormal ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-emerald-50'}">
+                            <i class="ph-bold ph-check-circle text-sm"></i> ปกติ
+                        </button>
+                        <button type="button" onclick="updateItemStatus(${idx}, 'ขัดข้อง')"
+                                class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isBroken ? 'bg-rose-500 text-white border-rose-600 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-rose-50'}">
+                            <i class="ph-bold ph-x-circle text-sm"></i> ขัดข้อง
+                        </button>
+                        <button type="button" onclick="updateItemStatus(${idx}, 'แก้ไขข้อมูล')"
+                                class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isEditInfo ? 'bg-amber-500 text-white border-amber-600 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-amber-50'}">
+                            <i class="ph-bold ph-pencil-simple text-sm"></i> แก้ไขข้อมูล
+                        </button>
+                        <button type="button" onclick="updateItemStatus(${idx}, 'หายไป')"
+                                class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isMissing ? 'bg-red-700 text-white border-red-800 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-red-50'}">
+                            <i class="ph-bold ph-warning-octagon text-sm"></i> หายไป
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <input type="text" value="${safeEscape(item.inspected_remark || '')}"
+                            oninput="updateItemRemark(${idx}, this.value)"
+                            placeholder="หมายเหตุรายอุปกรณ์ (เช่น อาการขัดข้อง, สาเหตุที่หาย, รายละเอียดการแก้ไข)..."
+                            class="w-full p-2.5 text-xs rounded-xl puffy-input">
+                </div>
+
+                ${editInfoBox}
+                ${missingPhotosBox}
+            </div>`;
+        }
+
+        function renderCategoryFilterBar(groupedBuckets) {
+            const filterBar = document.getElementById('categoryFilterBar');
+            if (!filterBar) return;
+
+            if (currentEquipmentItems.length === 0) {
+                filterBar.classList.add('hidden');
+                filterBar.innerHTML = '';
+                return;
+            }
+
+            // สรุปจำนวนสถานะรวมทั้งสถานี
+            let cntNormal = 0, cntBroken = 0, cntEdit = 0, cntMissing = 0;
+            currentEquipmentItems.forEach(it => {
+                const st = normalizeStatusValue(it.inspected_status);
+                if (st === 'ปกติ') cntNormal++;
+                else if (st === 'ขัดข้อง') cntBroken++;
+                else if (st === 'แก้ไขข้อมูล') cntEdit++;
+                else if (st === 'หายไป') cntMissing++;
+            });
+
+            const allActive = activeEquipmentGroup === 'all';
+            const allBtnHtml = `
+                <button type="button" onclick="selectEquipmentGroup('all')"
+                        class="cat-tab-btn px-3 py-2 rounded-xl text-xs font-extrabold border-2 flex items-center gap-1.5 ${allActive ? 'bg-slate-800 text-white border-slate-900 shadow-sm' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'}">
+                    <i class="ph-bold ph-grid-four text-sm"></i>
+                    <span>ทั้งหมด</span>
+                    <span class="px-1.5 py-0.5 rounded-md text-[10px] font-black ${allActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}">${currentEquipmentItems.length}</span>
+                </button>`;
+
+            const groupBtnsHtml = EQUIPMENT_GROUPS.map(g => {
+                const entries = groupedBuckets[g.id] || [];
+                const count = entries.length;
+                const abnormalCount = entries.filter(e => normalizeStatusValue(e.item.inspected_status) !== 'ปกติ').length;
+                const isActive = activeEquipmentGroup === g.id;
+                const gStyle = GROUP_STYLE_MAP[g.style] || GROUP_STYLE_MAP.slate;
+                const stateCls = isActive
+                    ? gStyle.tabActive
+                    : (count === 0 ? 'bg-slate-100/70 text-slate-400 border-slate-200 hover:bg-slate-100' : gStyle.tabIdle);
+
+                return `
+                <button type="button" onclick="selectEquipmentGroup('${g.id}')"
+                        class="cat-tab-btn px-3 py-2 rounded-xl text-xs font-extrabold border-2 flex items-center gap-1.5 ${stateCls}">
+                    <i class="ph-bold ${g.icon} text-sm"></i>
+                    <span>${safeEscape(g.label)}</span>
+                    <span class="px-1.5 py-0.5 rounded-md text-[10px] font-black ${isActive ? 'bg-white/25 text-white' : (count === 0 ? 'bg-slate-200/70 text-slate-400' : 'bg-slate-100 text-slate-700')}">${count}</span>
+                    ${abnormalCount > 0 ? `<span title="มีรายการผิดปกติ/แก้ไข/หายไป ${abnormalCount} รายการ" class="w-2 h-2 rounded-full ${isActive ? 'bg-yellow-300' : 'bg-rose-500'} inline-block"></span>` : ''}
+                </button>`;
+            }).join('');
+
+            filterBar.innerHTML = `
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
+                        <i class="ph-fill ph-funnel text-sky-500 text-base"></i>
+                        แยกหมวดหมู่อุปกรณ์ตรวจสอบหน้างาน (${currentEquipmentItems.length} รายการ)
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+                        <span class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700">ปกติ ${cntNormal}</span>
+                        ${cntBroken > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700">ขัดข้อง ${cntBroken}</span>` : ''}
+                        ${cntEdit > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800">แก้ไข ${cntEdit}</span>` : ''}
+                        ${cntMissing > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-red-100 text-red-700">หายไป ${cntMissing}</span>` : ''}
+                    </div>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${allBtnHtml}
+                    ${groupBtnsHtml}
+                </div>`;
+            filterBar.classList.remove('hidden');
+        }
+
         function renderEquipmentCards() {
             const container = document.getElementById('equipmentListContainer');
             const btnSave = document.getElementById('btnSaveCheck');
             const quickBtns = document.getElementById('quickActionButtons');
+            const btnToggleAll = document.getElementById('btnToggleAllGroups');
+            const filterBar = document.getElementById('categoryFilterBar');
 
             if (currentEquipmentItems.length === 0) {
                 container.innerHTML = `
@@ -659,6 +1120,7 @@
                     </div>`;
                 btnSave.disabled = true;
                 quickBtns.classList.add('hidden');
+                if (filterBar) filterBar.classList.add('hidden');
                 return;
             }
 
@@ -666,205 +1128,130 @@
             quickBtns.classList.remove('hidden');
             quickBtns.classList.add('flex');
 
-            let html = '';
+            // จัดกลุ่มรายการอุปกรณ์เข้าสู่ 10 หมวดหลัก (ยังคง index เดิมใน currentEquipmentItems เพื่อไม่ให้กระทบการบันทึก/อัปโหลดรูป)
+            const groupedBuckets = {};
+            EQUIPMENT_GROUPS.forEach(g => { groupedBuckets[g.id] = []; });
             currentEquipmentItems.forEach((item, idx) => {
-                const st = normalizeStatusValue(item.inspected_status);
-                const isNormal = st === 'ปกติ';
-                const isBroken = st === 'ขัดข้อง';
-                const isEditInfo = st === 'แก้ไขข้อมูล';
-                const isMissing = st === 'หายไป';
+                const gid = classifyEquipmentGroup(item);
+                if (!groupedBuckets[gid]) groupedBuckets.other.push({ item, idx });
+                else groupedBuckets[gid].push({ item, idx });
+            });
 
-                // การ์ดสำหรับ "อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM / อุปกรณ์ที่หายไป)"
-                if (item.is_added_missing === true) {
-                    const catOptions = [
-                        '<option value="">-- เลือกตัวอุปกรณ์จากฐานข้อมูล MAM --</option>',
-                        ...mamCategoriesList.map(c => `<option value="${safeEscape(c)}" ${item.category === c ? 'selected' : ''}>${safeEscape(c)}</option>`)
-                    ].join('');
+            renderCategoryFilterBar(groupedBuckets);
 
+            const groupsToRender = activeEquipmentGroup === 'all'
+                ? EQUIPMENT_GROUPS.filter(g => groupedBuckets[g.id].length > 0)
+                : EQUIPMENT_GROUPS.filter(g => g.id === activeEquipmentGroup);
+
+            if (btnToggleAll) {
+                if (activeEquipmentGroup === 'all' && groupsToRender.length > 1) {
+                    btnToggleAll.classList.remove('hidden');
+                    const allCollapsed = groupsToRender.every(g => collapsedGroups[g.id]);
+                    btnToggleAll.innerHTML = allCollapsed
+                        ? '<i class="ph-bold ph-arrows-out-line-vertical"></i> ขยายทั้งหมด'
+                        : '<i class="ph-bold ph-arrows-in-line-vertical"></i> ย่อทั้งหมด';
+                } else {
+                    btnToggleAll.classList.add('hidden');
+                }
+            }
+
+            let html = '';
+            groupsToRender.forEach(groupDef => {
+                const entries = groupedBuckets[groupDef.id] || [];
+                const gStyle = GROUP_STYLE_MAP[groupDef.style] || GROUP_STYLE_MAP.slate;
+                const isSingleView = activeEquipmentGroup !== 'all';
+                const isCollapsed = !isSingleView && !!collapsedGroups[groupDef.id];
+
+                if (entries.length === 0) {
                     html += `
-                    <div class="equip-item-card p-4 md:p-5 border-rose-300 bg-rose-50/20">
-                        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-rose-200">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <span class="bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded">#${idx + 1}</span>
-                                <span class="bg-rose-100 text-rose-700 border border-rose-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg">
-                                    <i class="ph-fill ph-plus-circle"></i> อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM)
-                                </span>
-                            </div>
-                            <button type="button" onclick="removeAddedEquipmentItem(${idx})"
-                                    class="text-xs font-extrabold text-rose-600 hover:bg-rose-600 hover:text-white px-2.5 py-1 rounded-xl border border-rose-200 transition-all flex items-center gap-1">
-                                <i class="ph-bold ph-trash"></i> ลบรายการนี้
+                    <div class="py-10 px-4 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-200 text-center space-y-3">
+                        <div class="w-12 h-12 rounded-2xl ${gStyle.iconBox} flex items-center justify-center mx-auto text-2xl opacity-80">
+                            <i class="ph-bold ${groupDef.icon}"></i>
+                        </div>
+                        <div>
+                            <p class="font-extrabold text-slate-700 text-sm">ไม่พบอุปกรณ์ในหมวด "${safeEscape(groupDef.label)}" สำหรับสถานีนี้</p>
+                            <p class="text-xs font-semibold text-slate-400 mt-0.5">หากหน้างานมีอุปกรณ์หมวดนี้แต่ไม่พบในฐานข้อมูล MAM สามารถกดเพิ่มรายการได้ทันที</p>
+                        </div>
+                        <div class="flex flex-wrap justify-center gap-2">
+                            <button type="button" onclick="selectEquipmentGroup('all')"
+                                    class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border-2 border-slate-200 text-xs font-extrabold">
+                                แสดงทุกหมวดหมู่
+                            </button>
+                            <button type="button" onclick="addMissingEquipmentItem('${groupDef.id}')"
+                                    class="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-extrabold flex items-center gap-1">
+                                <i class="ph-bold ph-plus"></i> เพิ่มอุปกรณ์ในหมวด ${safeEscape(groupDef.label)}
                             </button>
                         </div>
-
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-3">
-                            <div>
-                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">1. ตัวอุปกรณ์ (จาก DB mam_equipment) <span class="text-rose-500">*</span></label>
-                                <select onchange="updateItemField(${idx}, 'category', this.value)" class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
-                                    ${catOptions}
-                                </select>
-                            </div>
-                            <div>
-                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">2. สถานะ <span class="text-rose-500">*</span></label>
-                                <select onchange="updateItemStatus(${idx}, this.value)" class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
-                                    <option value="หายไป" ${st === 'หายไป' ? 'selected' : ''}>หายไป (ไม่พบใน MAM / สูญหาย)</option>
-                                    <option value="ปกติ" ${st === 'ปกติ' ? 'selected' : ''}>ปกติ</option>
-                                    <option value="ขัดข้อง" ${st === 'ขัดข้อง' ? 'selected' : ''}>ขัดข้อง</option>
-                                    <option value="แก้ไขข้อมูล" ${st === 'แก้ไขข้อมูล' ? 'selected' : ''}>แก้ไขข้อมูล</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">3. ยี่ห้อ (กรอกเอง)</label>
-                                <input type="text" value="${safeEscape(item.brand || '')}"
-                                       oninput="updateItemField(${idx}, 'brand', this.value)"
-                                       placeholder="เช่น TBOX, HANWHA, KISTERS..."
-                                       class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
-                            </div>
-                            <div>
-                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">4. รุ่น (กรอกเอง)</label>
-                                <input type="text" value="${safeEscape(item.model || '')}"
-                                       oninput="updateItemField(${idx}, 'model', this.value)"
-                                       placeholder="เช่น MS-CPU32, QNO-6072R..."
-                                       class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
-                            </div>
-                            <div>
-                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">5. S/N (กรอกเอง)</label>
-                                <input type="text" value="${safeEscape(item.serial_number || '')}"
-                                       oninput="updateItemField(${idx}, 'serial_number', this.value)"
-                                       placeholder="ระบุ Serial Number..."
-                                       class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white font-mono">
-                            </div>
-                            <div>
-                                <label class="text-[11px] font-extrabold text-slate-600 block mb-1">6. จุดติดตั้ง (พิกัด GPS ปัจจุบัน)</label>
-                                <div class="flex gap-1.5">
-                                    <input type="text" value="${safeEscape(item.location_point || '')}"
-                                           oninput="updateItemField(${idx}, 'location_point', this.value)"
-                                           placeholder="Lat, Lon"
-                                           class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white font-mono">
-                                    <button type="button" onclick="fetchCurrentGps(${idx})" title="ดึงพิกัด GPS ปัจจุบัน"
-                                            class="px-2.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white text-xs font-bold shrink-0">
-                                        <i class="ph-bold ph-crosshair text-base"></i>
-                                    </button>
-                                </div>
-                            </div>
-                            <div class="sm:col-span-2 lg:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div>
-                                    <label class="text-[11px] font-extrabold text-slate-600 block mb-1">วัน-เวลาที่บันทึก/ติดตั้งจริง</label>
-                                    <input type="text" value="${safeEscape(item.install_date || '')}"
-                                           oninput="updateItemField(${idx}, 'install_date', this.value)"
-                                           class="w-full p-2.5 text-xs rounded-xl puffy-input bg-amber-50/70 border-amber-200 text-amber-900 font-mono">
-                                </div>
-                                <div>
-                                    <label class="text-[11px] font-extrabold text-slate-600 block mb-1">หมายเหตุแจ้งผู้รับจ้าง</label>
-                                    <input type="text" value="${safeEscape(item.inspected_remark || '')}"
-                                           oninput="updateItemRemark(${idx}, this.value)"
-                                           placeholder="เช่น พบติดตั้งหน้างานแต่ไม่มีใน MAM / อุปกรณ์สูญหาย..."
-                                           class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
-                                </div>
-                            </div>
-                        </div>
-
-                        ${render3PhotoSlotsBox(idx, item)}
                     </div>`;
                     return;
                 }
 
-                // การ์ดสำหรับอุปกรณ์ปกติจากฐานข้อมูล MAM
-                const mamBadgeClass = (item.mam_status === 'ใช้งานได้' || item.mam_status === 'ปกติ')
-                    ? 'bg-emerald-50 text-emerald-600 border-emerald-200'
-                    : 'bg-rose-50 text-rose-600 border-rose-200';
-                const installDateDisplay = (item.install_date && String(item.install_date).trim() !== '') ? item.install_date : '-';
+                // นับสถานะภายในหมวด
+                let gNormal = 0, gBroken = 0, gEdit = 0, gMissing = 0;
+                let hasNormalizableItem = false;
+                entries.forEach(({ item }) => {
+                    if (!item.is_added_missing) hasNormalizableItem = true;
+                    const st = normalizeStatusValue(item.inspected_status);
+                    if (st === 'ปกติ') gNormal++;
+                    else if (st === 'ขัดข้อง') gBroken++;
+                    else if (st === 'แก้ไขข้อมูล') gEdit++;
+                    else if (st === 'หายไป') gMissing++;
+                });
 
-                let editInfoBox = '';
-                if (isEditInfo) {
-                    editInfoBox = `
-                    <div class="mt-3 p-3.5 rounded-2xl bg-amber-50/80 border-2 border-amber-200 space-y-2">
-                        <div class="text-xs font-extrabold text-amber-800 flex items-center gap-1.5">
-                            <i class="ph-fill ph-star text-rose-500"></i> ระบุข้อมูลที่ถูกต้องหน้างาน (กรณีข้อมูล MAM ยี่ห้อ/รุ่น/S/N ผิด)
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <input type="text" value="${safeEscape(item.corrected_brand || '')}"
-                                   oninput="updateItemField(${idx}, 'corrected_brand', this.value)"
-                                   placeholder="ยี่ห้อที่ถูกต้อง..."
-                                   class="p-2 text-xs rounded-xl puffy-input bg-white">
-                            <input type="text" value="${safeEscape(item.corrected_model || '')}"
-                                   oninput="updateItemField(${idx}, 'corrected_model', this.value)"
-                                   placeholder="รุ่นที่ถูกต้อง..."
-                                   class="p-2 text-xs rounded-xl puffy-input bg-white">
-                            <input type="text" value="${safeEscape(item.corrected_sn || '')}"
-                                   oninput="updateItemField(${idx}, 'corrected_sn', this.value)"
-                                   placeholder="Serial No. ที่ถูกต้อง..."
-                                   class="p-2 text-xs rounded-xl puffy-input bg-white">
-                        </div>
-                    </div>`;
-                }
-
-                const missingPhotosBox = isMissing ? render3PhotoSlotsBox(idx, item) : '';
+                const cardsHtml = isCollapsed
+                    ? ''
+                    : `<div class="p-3 md:p-4 space-y-3 bg-white">${entries.map(({ item, idx }) => renderSingleEquipmentCard(item, idx, groupDef)).join('')}</div>`;
 
                 html += `
-                <div class="equip-item-card p-4 md:p-5 ${isMissing ? 'border-rose-300 bg-rose-50/20' : (isEditInfo ? 'border-amber-300 bg-amber-50/15' : '')}">
-                    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 mb-3 border-b border-slate-100">
-                        <div>
-                            <div class="flex flex-wrap items-center gap-2 mb-1">
-                                <span class="bg-sky-500 text-white text-[10px] font-black px-2 py-0.5 rounded">#${idx + 1}</span>
-                                <span class="text-sm md:text-base font-extrabold text-slate-800">${safeEscape(item.category || '-')}</span>
-                                ${isEditInfo ? '<span class="text-rose-500 text-sm" title="ข้อมูลยี่ห้อ/รุ่น/S/N ผิด">★</span>' : ''}
-                                <span class="text-[10px] font-bold px-2 py-0.5 rounded border ${mamBadgeClass}">
-                                    สถานะ MAM เดิม: ${safeEscape(item.mam_status || '-')}
-                                </span>
+                <div class="cat-section-card border-2 ${gStyle.sectionBorder} bg-white shadow-sm">
+                    <div class="px-4 py-3 ${gStyle.headerBg} flex flex-wrap items-center justify-between gap-2 ${isCollapsed ? '' : 'border-b-2 ' + gStyle.sectionBorder}">
+                        <button type="button" ${isSingleView ? '' : `onclick="toggleGroupCollapse('${groupDef.id}')"`}
+                                class="flex items-center gap-2.5 text-left flex-grow ${isSingleView ? 'cursor-default' : 'cursor-pointer'}">
+                            <span class="w-9 h-9 rounded-xl ${gStyle.iconBox} flex items-center justify-center text-lg shadow-sm shrink-0">
+                                <i class="ph-bold ${groupDef.icon}"></i>
+                            </span>
+                            <div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="text-sm md:text-base font-extrabold ${gStyle.titleText}">${safeEscape(groupDef.label)}</span>
+                                    <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg border ${gStyle.countPill}">${entries.length} รายการ</span>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-extrabold">
+                                    <span class="text-emerald-700">ปกติ ${gNormal}</span>
+                                    ${gBroken > 0 ? `<span class="text-rose-600">• ขัดข้อง ${gBroken}</span>` : ''}
+                                    ${gEdit > 0 ? `<span class="text-amber-700">• แก้ไข ${gEdit}</span>` : ''}
+                                    ${gMissing > 0 ? `<span class="text-red-700">• หายไป ${gMissing}</span>` : ''}
+                                </div>
                             </div>
-                            <div class="text-xs font-semibold text-slate-500 flex flex-wrap gap-x-4 gap-y-1.5 mt-1.5">
-                                <span><b>ยี่ห้อ:</b> ${safeEscape(item.brand || '-')}</span>
-                                <span><b>รุ่น:</b> ${safeEscape(item.model || '-')}</span>
-                                <span><b>S/N:</b> <span class="font-mono text-sky-600 font-bold">${safeEscape(item.serial_number || '-')}</span></span>
-                                <span><b>จุดติดตั้ง:</b> ${safeEscape(item.location_point || '-')}</span>
-                                <span class="inline-flex items-center gap-1 bg-amber-50 text-amber-800 px-2 py-0.5 rounded-lg border border-amber-200">
-                                    <i class="ph-bold ph-calendar-blank text-amber-500"></i>
-                                    <b>วันติดตั้ง:</b> ${safeEscape(installDateDisplay)}
-                                </span>
-                            </div>
-                        </div>
-
-                        <!-- ปุ่มเลือกสถานะหน้างาน 4 รูปแบบ (ตรงตามรายงาน PDF) -->
-                        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                            <button type="button" onclick="updateItemStatus(${idx}, 'ปกติ')"
-                                    class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isNormal ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-emerald-50'}">
-                                <i class="ph-bold ph-check-circle text-sm"></i> ปกติ
-                            </button>
-                            <button type="button" onclick="updateItemStatus(${idx}, 'ขัดข้อง')"
-                                    class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isBroken ? 'bg-rose-500 text-white border-rose-600 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-rose-50'}">
-                                <i class="ph-bold ph-x-circle text-sm"></i> ขัดข้อง
-                            </button>
-                            <button type="button" onclick="updateItemStatus(${idx}, 'แก้ไขข้อมูล')"
-                                    class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isEditInfo ? 'bg-amber-500 text-white border-amber-600 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-amber-50'}">
-                                <i class="ph-bold ph-pencil-simple text-sm"></i> แก้ไขข้อมูล
-                            </button>
-                            <button type="button" onclick="updateItemStatus(${idx}, 'หายไป')"
-                                    class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isMissing ? 'bg-red-700 text-white border-red-800 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-red-50'}">
-                                <i class="ph-bold ph-warning-octagon text-sm"></i> หายไป
-                            </button>
+                        </button>
+                        <div class="flex items-center gap-2 shrink-0">
+                            ${hasNormalizableItem ? `
+                            <button type="button" onclick="setGroupEquipmentStatus('${groupDef.id}', 'ปกติ')"
+                                    class="text-[11px] font-extrabold bg-white hover:bg-emerald-500 text-emerald-700 hover:text-white px-2.5 py-1.5 rounded-xl border border-emerald-200 transition-all flex items-center gap-1">
+                                <i class="ph-bold ph-check-circle"></i> ปกติทั้งหมวด
+                            </button>` : ''}
+                            ${!isSingleView ? `
+                            <button type="button" onclick="toggleGroupCollapse('${groupDef.id}')" title="${isCollapsed ? 'ขยายหมวดนี้' : 'ย่อหมวดนี้'}"
+                                    class="w-8 h-8 rounded-xl bg-white/80 hover:bg-white text-slate-600 border border-slate-200 flex items-center justify-center transition-all">
+                                <i class="ph-bold ${isCollapsed ? 'ph-caret-down' : 'ph-caret-up'} text-base"></i>
+                            </button>` : ''}
                         </div>
                     </div>
-
-                    <div>
-                        <input type="text" value="${safeEscape(item.inspected_remark || '')}"
-                                oninput="updateItemRemark(${idx}, this.value)"
-                                placeholder="หมายเหตุรายอุปกรณ์ (เช่น อาการขัดข้อง, สาเหตุที่หาย, รายละเอียดการแก้ไข)..."
-                                class="w-full p-2.5 text-xs rounded-xl puffy-input">
-                    </div>
-
-                    ${editInfoBox}
-                    ${missingPhotosBox}
+                    ${cardsHtml}
                 </div>`;
             });
 
             container.innerHTML = html;
         }
 
-        function addMissingEquipmentItem() {
+        function addMissingEquipmentItem(preferredGroupId = null) {
             const basin = document.getElementById('basinSelect').value;
             const stationCode = document.getElementById('stationSelect').value;
             const stationName = document.getElementById('stationNameDisplay').textContent.trim();
             const newIdx = currentEquipmentItems.length;
+            const targetGroup = preferredGroupId || activeEquipmentGroup;
+            const defaultCat = (targetGroup && targetGroup !== 'all')
+                ? getDefaultMamCategoryForGroup(targetGroup)
+                : (mamCategoriesList[0] || '');
 
             currentEquipmentItems.push({
                 id: `manual_${Date.now()}_${newIdx}`,
@@ -873,7 +1260,7 @@
                 station_code: stationCode,
                 station_name: stationName,
                 basin: basin,
-                category: mamCategoriesList[0] || '',
+                category: defaultCat,
                 brand: '',
                 model: '',
                 serial_number: '',
@@ -888,8 +1275,18 @@
                 _index: newIdx
             });
 
+            const placedGroup = classifyEquipmentGroup(currentEquipmentItems[newIdx]);
+            if (activeEquipmentGroup !== 'all' && activeEquipmentGroup !== placedGroup) {
+                activeEquipmentGroup = placedGroup;
+            }
+            collapsedGroups[placedGroup] = false;
+
             renderEquipmentCards();
             if (!currentGpsText) fetchCurrentGps(newIdx);
+            setTimeout(() => {
+                const el = document.getElementById(`equip-card-${newIdx}`);
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 50);
         }
 
         function removeAddedEquipmentItem(idx) {
@@ -955,9 +1352,12 @@
 
             for (let i = 0; i < currentEquipmentItems.length; i++) {
                 const it = currentEquipmentItems[i];
-                if (it.is_added_missing && (!it.category || String(it.category).trim() === '')) {
-                    alert(`กรุณาเลือก "ตัวอุปกรณ์" สำหรับรายการที่ #${i + 1} ก่อนบันทึกครับ`);
-                    return;
+                if (it.is_added_missing) {
+                    it.category = String(it.category || '').trim();
+                    if (!it.category || it.category === '__OTHER__') {
+                        alert(`กรุณาเลือกหรือพิมพ์ชื่อ "ตัวอุปกรณ์" สำหรับรายการที่ #${i + 1} ก่อนบันทึกครับ`);
+                        return;
+                    }
                 }
             }
 
