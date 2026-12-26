@@ -990,22 +990,50 @@
                 }
                 updateTorSaveBtnLabel();
 
-                currentEvaluations = extraTasksOnly.map((t, idx) => {
-                    const prev = savedMap[t.task_key];
+                const seenTaskKeys = new Set();
+                const mergedEvaluations = extraTasksOnly.map((t, idx) => {
+                    const tk = t.task_key || `extra_${idx + 1}`;
+                    seenTaskKeys.add(tk);
+                    const prev = savedMap[tk];
+                    // คงค่าผลประเมินและข้อมูลที่เคยบันทึกใน torchecks ไว้เสมอ ไม่ให้ข้อมูลจาก MAM มาทับ
                     return {
                         _index: idx,
-                        task_key: t.task_key || `extra_${idx + 1}`,
-                        task_name: t.task_name || '-',
+                        task_key: tk,
+                        task_name: (prev && prev.task_name) ? prev.task_name : (t.task_name || '-'),
                         task_type: 'extra',
-                        field_status: t.field_status || '',
-                        quantity: t.quantity || '',
-                        unit: t.unit || '',
-                        contract_required_quantity: t.contract_required_quantity || '',
-                        description: t.description || '',
+                        field_status: (prev && prev.field_status) ? prev.field_status : (t.field_status || ''),
+                        quantity: (prev && prev.quantity !== undefined && prev.quantity !== '') ? prev.quantity : (t.quantity || ''),
+                        unit: (prev && prev.unit) ? prev.unit : (t.unit || ''),
+                        contract_required_quantity: (prev && prev.contract_required_quantity) ? prev.contract_required_quantity : (t.contract_required_quantity || ''),
+                        description: (prev && prev.description) ? prev.description : (t.description || ''),
                         result: prev ? prev.result : 'ผ่าน',
                         comment: prev ? (prev.comment || '') : ''
                     };
                 });
+
+                // หากใน torchecks มีรายการงานเพิ่มเติมที่เคยบันทึกไว้แล้วแต่ไม่อยู่ใน MAM รอบล่าสุด ให้คงไว้ครบถ้วน
+                if (savedCheck && Array.isArray(savedCheck.evaluations)) {
+                    savedCheck.evaluations.forEach(ev => {
+                        if (ev && ev.task_key && !seenTaskKeys.has(ev.task_key)) {
+                            seenTaskKeys.add(ev.task_key);
+                            mergedEvaluations.push({
+                                _index: mergedEvaluations.length,
+                                task_key: ev.task_key,
+                                task_name: ev.task_name || '-',
+                                task_type: ev.task_type || 'extra',
+                                field_status: ev.field_status || '',
+                                quantity: ev.quantity || '',
+                                unit: ev.unit || '',
+                                contract_required_quantity: ev.contract_required_quantity || '',
+                                description: ev.description || '',
+                                result: ev.result || 'ผ่าน',
+                                comment: ev.comment || ''
+                            });
+                        }
+                    });
+                }
+
+                currentEvaluations = mergedEvaluations;
 
                 renderTorTaskCards();
                 if (currentEvaluations.length > 0) {

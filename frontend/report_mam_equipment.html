@@ -441,7 +441,10 @@
                 if (Array.isArray(report.items)) {
                     report.items.forEach((item, i) => {
                         const isAdded = item.is_added_missing === true;
-                        const st = normalizeEquipStatus(item.inspected_status || item.mam_status, item);
+                        const savedRawSt = (item.equip_status !== undefined && item.equip_status !== '')
+                            ? item.equip_status
+                            : ((item.inspected_status !== undefined && item.inspected_status !== '') ? item.inspected_status : 'ปกติ');
+                        const st = normalizeEquipStatus(savedRawSt, item);
                         if (st === 'ปกติ') { working++; totalWorking++; }
                         else if (st === 'ชำรุด') { broken++; totalBroken++; }
                         else if (st === 'แก้ไขข้อมูล') { editInfo++; totalEditInfo++; }
@@ -453,12 +456,15 @@
                         }
 
                         const installDate = (item.install_date && String(item.install_date).trim() !== '') ? item.install_date : '-';
-                        let remarkDisplay = item.inspected_remark || '-';
+                        const savedRem = (item.equip_remark !== undefined && item.equip_remark !== null && String(item.equip_remark).trim() !== '')
+                            ? String(item.equip_remark).trim()
+                            : String(item.inspected_remark || '').trim();
+                        let remarkDisplay = savedRem || '-';
                         if (st === 'แก้ไขข้อมูล') {
                             const corr = [item.corrected_brand, item.corrected_model, item.corrected_sn ? `S/N:${item.corrected_sn}` : ''].filter(Boolean).join(' / ');
-                            if (corr) remarkDisplay = `ข้อมูลถูก: ${corr}${item.inspected_remark ? ' — ' + item.inspected_remark : ''}`;
+                            if (corr) remarkDisplay = `ข้อมูลถูก: ${corr}${savedRem ? ' — ' + savedRem : ''}`;
                         } else if (isAdded && item.location_point) {
-                            remarkDisplay = `GPS: ${item.location_point}${item.inspected_remark ? ' | ' + item.inspected_remark : ''}`;
+                            remarkDisplay = `GPS: ${item.location_point}${savedRem ? ' | ' + savedRem : ''}`;
                         }
 
                         const addedTag = isAdded
@@ -500,7 +506,13 @@
                                 const byIdx = rawPhotos[slotIdx];
                                 return (byIdx && typeof byIdx === 'object') ? byIdx : null;
                             };
-                            const mSt = normalizeEquipStatus(m.inspected_status || m.mam_status || (m.is_added_missing ? 'ปกติ' : 'หายไป'), m);
+                            const mSavedSt = (m.equip_status !== undefined && m.equip_status !== '')
+                                ? m.equip_status
+                                : ((m.inspected_status !== undefined && m.inspected_status !== '') ? m.inspected_status : (m.is_added_missing ? 'ปกติ' : 'หายไป'));
+                            const mSt = normalizeEquipStatus(mSavedSt, m);
+                            const mSavedRem = (m.equip_remark !== undefined && m.equip_remark !== null && String(m.equip_remark).trim() !== '')
+                                ? String(m.equip_remark).trim()
+                                : String(m.inspected_remark || '').trim();
                             return `
                             <div class="bg-white p-3 rounded-xl border border-red-200 space-y-2">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -515,7 +527,7 @@
                                 <div class="text-[11px] text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
                                     <span><b>จุดติดตั้ง (GPS):</b> ${safeEscape(m.location_point || '-')}</span>
                                     <span><b>วันติดตั้ง:</b> ${safeEscape(m.install_date || '-')}</span>
-                                    ${m.inspected_remark ? `<span><b>หมายเหตุ:</b> ${safeEscape(m.inspected_remark)}</span>` : ''}
+                                    ${mSavedRem ? `<span><b>หมายเหตุ:</b> ${safeEscape(mSavedRem)}</span>` : ''}
                                 </div>
                                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                                     ${[0, 1, 2].map(slotIdx => {

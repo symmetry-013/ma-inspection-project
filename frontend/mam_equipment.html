@@ -707,20 +707,44 @@
                 };
 
                 pendingSlotFilesMap = {};
+                const matchedSavedKeys = new Set();
+
+                // ดึงรายการจาก mam_equipment เป็นรายการอ้างอิงเท่านั้น — หากเคยบันทึกไว้ใน collection equipmentchecks แล้ว
+                // ให้ยึดข้อมูลจาก equipmentchecks เป็นหลักเสมอ ไม่ให้ข้อมูลจาก MAM มาทับข้อมูลที่เราแก้ไขไว้
                 const mamMapped = rawItems.map((item, idx) => {
                     const key = item.equipment_id || item.id || `${item.category}_${item.serial_number}`;
                     const prev = savedMap[key];
+                    if (prev) matchedSavedKeys.add(key);
+
+                    const prevStatusRaw = prev ? ((prev.equip_status !== undefined && prev.equip_status !== '') ? prev.equip_status : prev.inspected_status) : null;
                     const defaultStatus = prev
-                        ? normalizeStatusValue(prev.inspected_status, false)
+                        ? normalizeStatusValue(prevStatusRaw, false)
                         : ((item.mam_status === 'ใช้งานไม่ได้' || item.mam_status === 'ชำรุด' || item.mam_status === 'ขัดข้อง') ? 'ชำรุด' : 'ปกติ');
-                    const defaultRemark = prev ? (prev.inspected_remark || '') : (item.mam_remark || '');
+                    const prevRemark = prev ? ((prev.equip_remark !== undefined && prev.equip_remark !== null) ? prev.equip_remark : (prev.inspected_remark || '')) : '';
+                    const defaultRemark = prev ? prevRemark : (item.mam_remark || '');
+                    const refMamStatus = (item.mam_status && String(item.mam_status).trim() !== '')
+                        ? item.mam_status
+                        : (prev ? (prev.mam_ref_status || prev.mam_status || '-') : '-');
 
                     return {
-                        ...item,
-                        install_date: item.install_date || (prev ? prev.install_date : '-') || '-',
+                        equipment_id: (prev && prev.equipment_id) ? prev.equipment_id : (item.equipment_id || item.id || ''),
+                        station_code: (prev && prev.station_code) ? prev.station_code : (item.station_code || item.station_id || station),
+                        station_name: (prev && prev.station_name) ? prev.station_name : (item.station_name || ''),
+                        basin: (prev && prev.basin) ? prev.basin : (item.basin || basin),
+                        sub_basin: (prev && prev.sub_basin && prev.sub_basin !== '-') ? prev.sub_basin : (item.sub_basin || '-'),
+                        location_point: (prev && prev.location_point && prev.location_point !== '-') ? prev.location_point : (item.location_point || '-'),
+                        category: (prev && prev.category && prev.category !== '-') ? prev.category : (item.category || '-'),
+                        brand: (prev && prev.brand && prev.brand !== '-') ? prev.brand : (item.brand || '-'),
+                        model: (prev && prev.model && prev.model !== '-') ? prev.model : (item.model || '-'),
+                        serial_number: (prev && prev.serial_number && prev.serial_number !== '-') ? prev.serial_number : (item.serial_number || '-'),
+                        install_date: (prev && prev.install_date && prev.install_date !== '-') ? prev.install_date : (item.install_date || '-'),
+                        mam_ref_status: refMamStatus,
                         _index: idx,
                         is_added_missing: false,
+                        missing_status: '',
+                        equip_status: defaultStatus,
                         inspected_status: defaultStatus,
+                        equip_remark: defaultRemark,
                         inspected_remark: defaultRemark,
                         is_wrong_info: defaultStatus === 'แก้ไขข้อมูล',
                         corrected_brand: prev ? (prev.corrected_brand || '') : '',
@@ -730,16 +754,70 @@
                     };
                 });
 
-                const addedMapped = savedAddedMissingItems.map((it, idx) => ({
-                    ...it,
-                    _index: mamMapped.length + idx,
-                    is_added_missing: true,
-                    inspected_status: normalizeStatusValue(it.inspected_status || 'ปกติ', true),
-                    missing_status: (it.missing_status && String(it.missing_status).trim() !== '') ? it.missing_status : DEFAULT_ADDED_MISSING_STATUS,
-                    missing_photos: normalizePhotoSlots(it.missing_photos)
-                }));
+                // คงรายการที่เคยบันทึกใน equipmentchecks ไว้ครบทุกตัว แม้ใน mam_equipment รอบล่าสุดจะถูกเปลี่ยนแปลงหรือลบออกไปแล้ว
+                const preservedSavedOnly = [];
+                Object.keys(savedMap).forEach(k => {
+                    if (matchedSavedKeys.has(k)) return;
+                    const prev = savedMap[k];
+                    const st = normalizeStatusValue((prev.equip_status !== undefined && prev.equip_status !== '') ? prev.equip_status : prev.inspected_status, false);
+                    const rem = (prev.equip_remark !== undefined && prev.equip_remark !== null) ? prev.equip_remark : (prev.inspected_remark || '');
+                    preservedSavedOnly.push({
+                        equipment_id: prev.equipment_id || prev.id || '',
+                        station_code: prev.station_code || station,
+                        station_name: prev.station_name || '',
+                        basin: prev.basin || basin,
+                        sub_basin: prev.sub_basin || '-',
+                        location_point: prev.location_point || '-',
+                        category: prev.category || '-',
+                        brand: prev.brand || '-',
+                        model: prev.model || '-',
+                        serial_number: prev.serial_number || '-',
+                        install_date: prev.install_date || '-',
+                        mam_ref_status: prev.mam_ref_status || prev.mam_status || '-',
+                        _index: mamMapped.length + preservedSavedOnly.length,
+                        is_added_missing: false,
+                        missing_status: '',
+                        equip_status: st,
+                        inspected_status: st,
+                        equip_remark: rem,
+                        inspected_remark: rem,
+                        is_wrong_info: st === 'แก้ไขข้อมูล',
+                        corrected_brand: prev.corrected_brand || '',
+                        corrected_model: prev.corrected_model || '',
+                        corrected_sn: prev.corrected_sn || '',
+                        missing_photos: normalizePhotoSlots(prev.missing_photos)
+                    });
+                });
 
-                currentEquipmentItems = [...mamMapped, ...addedMapped];
+                const addedMapped = savedAddedMissingItems.map((it, idx) => {
+                    const st = normalizeStatusValue((it.equip_status !== undefined && it.equip_status !== '') ? it.equip_status : (it.inspected_status || 'ปกติ'), true);
+                    const rem = (it.equip_remark !== undefined && it.equip_remark !== null) ? it.equip_remark : (it.inspected_remark || '');
+                    return {
+                        equipment_id: it.equipment_id || it.id || `manual_${Date.now()}_${idx}`,
+                        station_code: it.station_code || station,
+                        station_name: it.station_name || '',
+                        basin: it.basin || basin,
+                        sub_basin: it.sub_basin || '-',
+                        location_point: it.location_point || '',
+                        category: it.category || '',
+                        brand: it.brand || '',
+                        model: it.model || '',
+                        serial_number: it.serial_number || '',
+                        install_date: it.install_date || '-',
+                        mam_ref_status: it.mam_ref_status || 'ไม่พบใน MAM',
+                        _index: mamMapped.length + preservedSavedOnly.length + idx,
+                        is_added_missing: true,
+                        equip_status: st,
+                        inspected_status: st,
+                        equip_remark: rem,
+                        inspected_remark: rem,
+                        is_wrong_info: false,
+                        missing_status: (it.missing_status && String(it.missing_status).trim() !== '') ? it.missing_status : DEFAULT_ADDED_MISSING_STATUS,
+                        missing_photos: normalizePhotoSlots(it.missing_photos)
+                    };
+                });
+
+                currentEquipmentItems = [...mamMapped, ...preservedSavedOnly, ...addedMapped];
                 hasFetchedStation = true;
 
                 renderEquipmentCards();
@@ -849,10 +927,12 @@
         }
 
         function setGroupEquipmentStatus(groupId, status) {
+            const normSt = normalizeStatusValue(status, false);
             currentEquipmentItems.forEach(it => {
                 if (!it.is_added_missing && classifyEquipmentGroup(it) === groupId) {
-                    it.inspected_status = status;
-                    it.is_wrong_info = (status === 'แก้ไขข้อมูล');
+                    it.equip_status = normSt;
+                    it.inspected_status = normSt;
+                    it.is_wrong_info = (normSt === 'แก้ไขข้อมูล');
                 }
             });
             renderEquipmentCards();
@@ -1012,8 +1092,9 @@
                 </div>`;
             }
 
-            // การ์ดสำหรับอุปกรณ์ปกติจากฐานข้อมูล MAM
-            const mamBadgeClass = (item.mam_status === 'ใช้งานได้' || item.mam_status === 'ปกติ')
+            // การ์ดสำหรับอุปกรณ์ที่ดึงอ้างอิงจากทะเบียน MAM (บันทึกผลลง collection equipmentchecks แยกต่างหาก)
+            const mamRefLabel = item.mam_ref_status || item.mam_status || '-';
+            const mamBadgeClass = (mamRefLabel === 'ใช้งานได้' || mamRefLabel === 'ปกติ')
                 ? 'bg-emerald-50 text-emerald-600 border-emerald-200'
                 : 'bg-rose-50 text-rose-600 border-rose-200';
             const installDateDisplay = (item.install_date && String(item.install_date).trim() !== '') ? item.install_date : '-';
@@ -1053,7 +1134,7 @@
                             <span class="text-sm md:text-base font-extrabold text-slate-800">${safeEscape(item.category || '-')}</span>
                             ${isEditInfo ? '<span class="text-rose-500 text-sm" title="ข้อมูลยี่ห้อ/รุ่น/S/N ผิด">★</span>' : ''}
                             <span class="text-[10px] font-bold px-2 py-0.5 rounded border ${mamBadgeClass}">
-                                สถานะ MAM เดิม: ${safeEscape(item.mam_status || '-')}
+                                สถานะ MAM อ้างอิง: ${safeEscape(mamRefLabel)}
                             </span>
                         </div>
                         <div class="text-xs font-semibold text-slate-500 flex flex-wrap gap-x-4 gap-y-1.5 mt-1.5">
@@ -1328,19 +1409,21 @@
             currentEquipmentItems.push({
                 id: `manual_${Date.now()}_${newIdx}`,
                 equipment_id: `manual_${Date.now()}_${newIdx}`,
-                station_id: stationCode,
                 station_code: stationCode,
                 station_name: stationName,
                 basin: basin,
+                sub_basin: '-',
                 category: defaultCat,
                 brand: '',
                 model: '',
                 serial_number: '',
                 location_point: currentGpsText || '',
                 install_date: formatRealDateTime(),
-                mam_status: 'ไม่พบใน MAM',
+                mam_ref_status: 'ไม่พบใน MAM',
+                equip_status: 'ปกติ',
                 inspected_status: 'ปกติ',
                 missing_status: DEFAULT_ADDED_MISSING_STATUS,
+                equip_remark: '',
                 inspected_remark: '',
                 is_added_missing: true,
                 is_wrong_info: false,
@@ -1378,8 +1461,10 @@
         function updateItemStatus(idx, status) {
             if (!currentEquipmentItems[idx]) return;
             const isAdded = currentEquipmentItems[idx].is_added_missing === true;
-            currentEquipmentItems[idx].inspected_status = normalizeStatusValue(status, isAdded);
-            currentEquipmentItems[idx].is_wrong_info = !isAdded && (currentEquipmentItems[idx].inspected_status === 'แก้ไขข้อมูล');
+            const normSt = normalizeStatusValue(status, isAdded);
+            currentEquipmentItems[idx].equip_status = normSt;
+            currentEquipmentItems[idx].inspected_status = normSt;
+            currentEquipmentItems[idx].is_wrong_info = !isAdded && (normSt === 'แก้ไขข้อมูล');
             if (isAdded && !currentEquipmentItems[idx].missing_status) {
                 currentEquipmentItems[idx].missing_status = DEFAULT_ADDED_MISSING_STATUS;
             }
@@ -1410,14 +1495,17 @@
 
         function updateItemRemark(idx, remark) {
             if (!currentEquipmentItems[idx]) return;
+            currentEquipmentItems[idx].equip_remark = remark;
             currentEquipmentItems[idx].inspected_remark = remark;
         }
 
         function setAllEquipmentStatus(status) {
+            const normSt = normalizeStatusValue(status, false);
             currentEquipmentItems.forEach(it => {
                 if (!it.is_added_missing) {
-                    it.inspected_status = status;
-                    it.is_wrong_info = (status === 'แก้ไขข้อมูล');
+                    it.equip_status = normSt;
+                    it.inspected_status = normSt;
+                    it.is_wrong_info = (normSt === 'แก้ไขข้อมูล');
                 }
             });
             renderEquipmentCards();

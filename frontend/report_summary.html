@@ -398,18 +398,32 @@
             btn.disabled = true;
 
             try {
-                const [insRes, calRes] = await Promise.all([
-                    fetch(`${API_BASE}/api/inspections`, { headers: { 'Accept': 'application/json' } }),
-                    fetch(`${API_BASE}/api/calibrations`, { headers: { 'Accept': 'application/json' } })
-                ]);
+                // ดึงข้อมูลสรุปตรงจาก collection ของระบบเราเอง (equipmentchecks + torchecks + calibrations + inspections)
+                // โดยไม่นำข้อมูลดิบจาก mam_equipment มาปะปนหรือทับผลการตรวจของเรา
+                const sumRes = await fetch(`${API_BASE}/api/report/summary-data`, {
+                    headers: { 'Accept': 'application/json' }
+                });
 
-                if (insRes.ok && (insRes.headers.get("content-type") || "").includes("application/json")) {
-                    const insData = await insRes.json();
-                    if (insData.success) allInspections = Array.isArray(insData.data) ? insData.data : [];
-                }
-                if (calRes.ok && (calRes.headers.get("content-type") || "").includes("application/json")) {
-                    const calData = await calRes.json();
-                    if (calData.success) allCalibrations = Array.isArray(calData.data) ? calData.data : [];
+                if (sumRes.ok && (sumRes.headers.get("content-type") || "").includes("application/json")) {
+                    const sumData = await sumRes.json();
+                    if (sumData.success) {
+                        allInspections = Array.isArray(sumData.inspections) ? sumData.inspections : [];
+                        allCalibrations = Array.isArray(sumData.calibrations) ? sumData.calibrations : [];
+                    }
+                } else {
+                    const [insRes, calRes] = await Promise.all([
+                        fetch(`${API_BASE}/api/inspections`, { headers: { 'Accept': 'application/json' } }),
+                        fetch(`${API_BASE}/api/calibrations`, { headers: { 'Accept': 'application/json' } })
+                    ]);
+
+                    if (insRes.ok && (insRes.headers.get("content-type") || "").includes("application/json")) {
+                        const insData = await insRes.json();
+                        if (insData.success) allInspections = Array.isArray(insData.data) ? insData.data : [];
+                    }
+                    if (calRes.ok && (calRes.headers.get("content-type") || "").includes("application/json")) {
+                        const calData = await calRes.json();
+                        if (calData.success) allCalibrations = Array.isArray(calData.data) ? calData.data : [];
+                    }
                 }
 
                 updatePreview();

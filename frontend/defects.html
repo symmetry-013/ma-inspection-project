@@ -271,9 +271,9 @@
 
             const latestMamItems = (mx && Array.isArray(mx.latestMamItems))
                 ? mx.latestMamItems
-                : (Array.isArray(item.mam_items) ? item.mam_items : []);
+                : (Array.isArray(item.equipment_items) ? item.equipment_items : (Array.isArray(item.mam_items) ? item.mam_items : []));
 
-            // ดึงรายละเอียดอุปกรณ์ MAM ที่ชำรุด (อ้างอิงเฉพาะอุปกรณ์ที่ติดตั้งล่าสุดตาม install_date)
+            // ดึงรายละเอียดอุปกรณ์ที่ชำรุดตรงจาก collection equipmentchecks (อ้างอิงเฉพาะอุปกรณ์ที่ติดตั้งล่าสุดตาม install_date)
             const mamBrokenDetails = [];
             if (latestMamItems.length > 0) {
                 if (mx && !mx.cleanOk) addBroken('ความสะอาด');
@@ -282,15 +282,20 @@
                 if (mx && !mx.powerOk) addBroken('ระบบไฟฟ้า');
 
                 latestMamItems.forEach(m => {
-                    const rawSt = (m.inspected_status !== undefined && m.inspected_status !== '') ? m.inspected_status : m.mam_status;
+                    const rawSt = typeof getEquipItemStatus === 'function'
+                        ? getEquipItemStatus(m)
+                        : ((m.equip_status !== undefined && m.equip_status !== '') ? m.equip_status : (m.inspected_status || 'ปกติ'));
                     const itemBroken = typeof isEquipItemBroken === 'function' ? isEquipItemBroken(m) : isBrokenValue(rawSt);
                     if (itemBroken) {
+                        const savedRemark = typeof getEquipItemRemark === 'function'
+                            ? getEquipItemRemark(m)
+                            : (m.equip_remark || m.inspected_remark || '');
                         mamBrokenDetails.push({
                             category: m.category || '-',
                             brand: m.brand || '-',
                             model: m.model || '-',
                             sn: m.serial_number || '-',
-                            remark: m.inspected_remark || m.mam_remark || ''
+                            remark: savedRemark
                         });
                         if (m.category) addBroken(m.category);
                     }

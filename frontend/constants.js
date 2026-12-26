@@ -266,9 +266,23 @@ function classifyEquipmentGroup(item) {
     return 'other';
 }
 
+function getEquipItemStatus(it) {
+    if (!it) return 'ปกติ';
+    if (it.equip_status !== undefined && it.equip_status !== '') return it.equip_status;
+    if (it.inspected_status !== undefined && it.inspected_status !== '') return it.inspected_status;
+    return 'ปกติ';
+}
+
+function getEquipItemRemark(it) {
+    if (!it) return '';
+    if (it.equip_remark !== undefined && it.equip_remark !== null && String(it.equip_remark).trim() !== '') return String(it.equip_remark).trim();
+    if (it.inspected_remark !== undefined && it.inspected_remark !== null && String(it.inspected_remark).trim() !== '') return String(it.inspected_remark).trim();
+    return '';
+}
+
 function isEquipItemBroken(it) {
     if (!it) return false;
-    const raw = (it.inspected_status !== undefined && it.inspected_status !== '') ? it.inspected_status : it.mam_status;
+    const raw = getEquipItemStatus(it);
     if (it.is_added_missing === true) {
         // อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM): ใช้สถานะการทำงาน ปกติ/ชำรุด เท่านั้น ไม่ถือว่า "หายไป (ไม่พบใน MAM)" คือชำรุด
         if (raw === false) return true;
@@ -316,10 +330,13 @@ function hasWorkingTboxLt2(latestItems) {
 
 function evaluateStationReadinessMatrix(item) {
     const isBroken = (k) => isStatusBrokenValue(item && item[k]);
-    const mamItems = (item && Array.isArray(item.mam_items)) ? item.mam_items : [];
+    // อ่านรายการอุปกรณ์ตรงจาก equipmentchecks เท่านั้น (ไม่ดึงข้อมูลดิบ mam_equipment มาปะปน)
+    const mamItems = (item && Array.isArray(item.equipment_items))
+        ? item.equipment_items
+        : ((item && Array.isArray(item.mam_items)) ? item.mam_items : []);
     const latestMamItems = filterLatestInstalledEquipment(mamItems);
     const hasLatestItems = latestMamItems.length > 0;
-    const isTboxLt2Ok = hasWorkingTboxLt2(latestMamItems) || (!hasLatestItems && Boolean(item && item.has_base_tbox_lt2 === true));
+    const isTboxLt2Ok = hasWorkingTboxLt2(latestMamItems);
     const hasBrokenInGroup = (gid) => latestMamItems.some(it => classifyEquipmentGroup(it) === gid && isEquipItemBroken(it));
     const hasBrokenMatching = (pred) => latestMamItems.some(it => pred(it) && isEquipItemBroken(it));
 
@@ -356,11 +373,11 @@ function evaluateStationReadinessMatrix(item) {
     const slingOk = hasLatestItems ? !hasBrokenMatching(it => String(it.category || '').toLowerCase().includes('สลิง') || String(it.category || '').toLowerCase().includes('sling')) : !isBroken('sta_saling');
     const batteryOk = hasLatestItems ? !hasBrokenInGroup('battery') : !isBroken('b2');
 
-    const infoOk = !((item && item.has_wrong_info === true) || mamItems.some(it => String(it.inspected_status || '').trim() === 'แก้ไขข้อมูล' || it.is_wrong_info === true));
+    const infoOk = !((item && item.has_wrong_info === true) || mamItems.some(it => String(getEquipItemStatus(it) || '').trim() === 'แก้ไขข้อมูล' || it.is_wrong_info === true));
     const noMissingOk = !((item && item.has_missing_equip === true) || mamItems.some(it => it && (
         it.is_added_missing === true ||
         Boolean(it.missing_status && String(it.missing_status).trim() !== '') ||
-        ['หายไป', 'สูญหาย', 'อุปกรณ์ที่หายไป'].includes(String(it.inspected_status || '').trim())
+        ['หายไป', 'สูญหาย', 'อุปกรณ์ที่หายไป'].includes(String(getEquipItemStatus(it) || '').trim())
     )));
     const extraEvals = (item && Array.isArray(item.extra_evaluations))
         ? item.extra_evaluations

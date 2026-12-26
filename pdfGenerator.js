@@ -126,6 +126,20 @@ function normalizeEquipStatus(rawStatus, item = null) {
     return s || 'ปกติ';
 }
 
+function getEquipSavedStatus(it) {
+    if (!it) return 'ปกติ';
+    if (it.equip_status !== undefined && it.equip_status !== '') return it.equip_status;
+    if (it.inspected_status !== undefined && it.inspected_status !== '') return it.inspected_status;
+    return 'ปกติ';
+}
+
+function getEquipSavedRemark(it) {
+    if (!it) return '';
+    if (it.equip_remark !== undefined && it.equip_remark !== null && String(it.equip_remark).trim() !== '') return String(it.equip_remark).trim();
+    if (it.inspected_remark !== undefined && it.inspected_remark !== null && String(it.inspected_remark).trim() !== '') return String(it.inspected_remark).trim();
+    return '';
+}
+
 function matchEquipmentToRow(itemsList, rowDef) {
     if (!Array.isArray(itemsList) || (!rowDef.keywords && !rowDef.wordKeywords)) return null;
     const matched = itemsList.filter(it => {
@@ -144,7 +158,7 @@ function matchEquipmentToRow(itemsList, rowDef) {
     if (matched.length === 0) return null;
     matched.sort((a, b) => {
         const score = (x) => {
-            const s = String(x.inspected_status || x.mam_status || '').trim();
+            const s = String(getEquipSavedStatus(x) || '').trim();
             if (['ปกติ', 'ใช้งานได้', 'ขัดข้อง', 'ชำรุด', 'ใช้งานไม่ได้', 'แก้ไขข้อมูล', 'หายไป'].includes(s)) return 0;
             return 1;
         };
@@ -255,7 +269,7 @@ function classifyEquipmentGroup(item) {
 
 function isEquipItemBroken(it) {
     if (!it) return false;
-    const raw = (it.inspected_status !== undefined && it.inspected_status !== '') ? it.inspected_status : it.mam_status;
+    const raw = getEquipSavedStatus(it);
     if (it.is_added_missing === true) {
         // อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM): ประเมินจากสถานะการทำงาน ปกติ/ชำรุด เท่านั้น ไม่ถือว่า "หายไป (ไม่พบใน MAM)" คือชำรุด
         if (raw === false) return true;
@@ -266,40 +280,13 @@ function isEquipItemBroken(it) {
     return isBrokenValue(raw);
 }
 
-// คัดเลือกเฉพาะอุปกรณ์ที่ติดตั้งล่าสุดในแต่ละชนิดอุปกรณ์ (อ้างอิงตาม install_date ล่าสุด)
-function filterLatestInstalledEquipment(itemsList, stMamBase = []) {
+// คัดเลือกเฉพาะอุปกรณ์ที่ติดตั้งล่าสุดในแต่ละชนิดอุปกรณ์จาก collection equipmentchecks เท่านั้น (อ้างอิงตาม install_date ล่าสุด)
+function filterLatestInstalledEquipment(itemsList) {
     if (!Array.isArray(itemsList) || itemsList.length === 0) return [];
 
-    // เสริม install_date / brand / model จากฐานข้อมูล MAM กรณีข้อมูลที่บันทึกไว้ก่อนหน้าไม่มีวันติดตั้ง
-    const baseById = new Map();
-    const baseBySn = new Map();
-    if (Array.isArray(stMamBase)) {
-        stMamBase.forEach(b => {
-            if (!b) return;
-            const idKey = String(b.equipment_id || b.id || '').trim();
-            const snKey = String(b.serial_number || '').trim().toLowerCase();
-            if (idKey) baseById.set(idKey, b);
-            if (snKey && snKey !== '-') baseBySn.set(snKey, b);
-        });
-    }
-
-    const enriched = itemsList.filter(Boolean).map(it => {
-        const idKey = String(it.equipment_id || it.id || '').trim();
-        const snKey = String(it.serial_number || '').trim().toLowerCase();
-        const baseMatch = (idKey && baseById.get(idKey)) || (snKey && baseBySn.get(snKey)) || null;
-        if (!baseMatch) return it;
-        const hasValidDate = parseInstallDateMs(it.install_date) > 0;
-        return {
-            ...it,
-            install_date: hasValidDate ? it.install_date : (baseMatch.install_date || it.install_date || '-'),
-            brand: (it.brand && it.brand !== '-') ? it.brand : (baseMatch.brand || it.brand || '-'),
-            model: (it.model && it.model !== '-') ? it.model : (baseMatch.model || it.model || '-')
-        };
-    });
-
-    // จัดกลุ่มตามชนิดอุปกรณ์ (category) เพื่อเทียบเวลาติดตั้งล่าสุดของอุปกรณ์ชนิดเดียวกัน
+    // จัดกลุ่มตามชนิดอุปกรณ์ (category) เพื่อเทียบวันติดตั้งล่าสุดของอุปกรณ์ชนิดเดียวกัน
     const byCategory = new Map();
-    enriched.forEach(it => {
+    itemsList.filter(Boolean).forEach(it => {
         const catKey = String(it.category || '').trim().toLowerCase().replace(/\s+/g, '') || '__unknown__';
         if (!byCategory.has(catKey)) byCategory.set(catKey, []);
         byCategory.get(catKey).push(it);
@@ -330,9 +317,10 @@ function filterLatestInstalledEquipment(itemsList, stMamBase = []) {
     return latestOnly;
 }
 
-// ตรวจสอบว่าสถานีมี RTU T-Box รุ่น LT2 ที่ยังใช้งานได้หรือไม่ (รุ่นนี้มี Modem ในตัว)
-function hasWorkingTboxLt2(latestItems, stMamBase = []) {
-    const checkItemIsWorkingLt2 = (it) => {
+// ตรวจสอบว่าสถานีมี RTU T-Box รุ่น LT2 ที่ยังใช้งานได้หรือไม่ จากข้อมูลที่บันทึกใน equipmentchecks เท่านั้น (รุ่นนี้มี Modem ในตัว)
+function hasWorkingTboxLt2(latestItems) {
+    if (!Array.isArray(latestItems) || latestItems.length === 0) return false;
+    return latestItems.some(it => {
         if (!it) return false;
         const grp = classifyEquipmentGroup(it);
         const text = `${it.category || ''} ${it.brand || ''} ${it.model || ''}`.toLowerCase();
@@ -340,20 +328,7 @@ function hasWorkingTboxLt2(latestItems, stMamBase = []) {
         const isTboxOrRtu = /t[\s\-_]?box/i.test(text) || grp === 'rtu';
         if (!isLt2 || !isTboxOrRtu) return false;
         return !isEquipItemBroken(it);
-    };
-
-    if (Array.isArray(latestItems) && latestItems.length > 0) {
-        if (latestItems.some(checkItemIsWorkingLt2)) return true;
-        // หากมี RTU ใน latestItems แล้วแต่ไม่ใช่ LT2 หรือ LT2 ชำรุด ให้ยึดตามผลตรวจล่าสุด
-        const hasAnyRtuInLatest = latestItems.some(it => classifyEquipmentGroup(it) === 'rtu');
-        if (hasAnyRtuInLatest) return false;
-    }
-
-    if (Array.isArray(stMamBase) && stMamBase.length > 0) {
-        const latestBase = filterLatestInstalledEquipment(stMamBase, []);
-        return latestBase.some(checkItemIsWorkingLt2);
-    }
-    return false;
+    });
 }
 
 function getPhotoUploadOrderMs(ph) {
@@ -407,7 +382,7 @@ function buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap) {
         itemsSource.forEach(it => {
             if (!it) return;
             if (!isEquipItemBroken(it)) return;
-            const normSt = normalizeEquipStatus(it.inspected_status || it.mam_status, it);
+            const normSt = normalizeEquipStatus(getEquipSavedStatus(it), it);
             const baseName = it.category || 'อุปกรณ์';
             const suffix = it.is_added_missing
                 ? ' (เพิ่มใหม่/ชำรุด)'
@@ -431,24 +406,24 @@ function buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap) {
 
 // =======================================================
 // วิเคราะห์สถานะ 17 ช่องเมทริกซ์สำหรับหน้า 3 และหน้า 4 (ตารางสรุป)
+// ดึงข้อมูลตรงจาก collection ของระบบเราเท่านั้น (equipmentchecks + torchecks) ไม่ดึง mam_equipment ดิบมาปะปน
 // =======================================================
-function evaluateStationMatrix(item, equipDoc, torDoc, stMamBase = []) {
-    const mamItems = Array.isArray(item.mam_items)
-        ? item.mam_items
-        : (equipDoc && Array.isArray(equipDoc.items) ? equipDoc.items : []);
+function evaluateStationMatrix(item, equipDoc, torDoc) {
+    const mamItems = (equipDoc && Array.isArray(equipDoc.items))
+        ? equipDoc.items
+        : (Array.isArray(item.equipment_items)
+            ? item.equipment_items
+            : (Array.isArray(item.mam_items) ? item.mam_items : []));
 
     const stCodeForType = item.id_name || (torDoc && torDoc.station_id) || (equipDoc && equipDoc.station_code) || '';
     const sensorFlags = getStationSensorFlags(stCodeForType);
 
     const isBroken = (k) => isBrokenValue(item[k]);
 
-    // คัดเฉพาะอุปกรณ์ที่ติดตั้งล่าสุด (อ้างอิงเวลาติดตั้ง install_date ล่าสุด)
-    const rawEvalSource = mamItems.length > 0
-        ? mamItems
-        : (Array.isArray(stMamBase) ? stMamBase : []);
-    const latestMamItems = filterLatestInstalledEquipment(rawEvalSource, stMamBase);
+    // คัดเฉพาะอุปกรณ์ที่ติดตั้งล่าสุดจาก equipmentchecks เท่านั้น (อ้างอิงตามวันที่ติดตั้ง install_date ล่าสุด)
+    const latestMamItems = filterLatestInstalledEquipment(mamItems);
     const hasLatestItems = latestMamItems.length > 0;
-    const isTboxLt2Ok = hasWorkingTboxLt2(latestMamItems, stMamBase);
+    const isTboxLt2Ok = hasWorkingTboxLt2(latestMamItems);
 
     const hasBrokenInGroup = (groupId) => latestMamItems.some(it => classifyEquipmentGroup(it) === groupId && isEquipItemBroken(it));
     const hasBrokenMatching = (pred) => latestMamItems.some(it => pred(it) && isEquipItemBroken(it));
@@ -531,7 +506,7 @@ function evaluateStationMatrix(item, equipDoc, torDoc, stMamBase = []) {
 
     // 14. ข้อมูลอุปกรณ์ผิด (true = ข้อมูลถูกต้อง, false = พบข้อมูลผิด)
     const hasWrongInfo = item.has_wrong_info === true || mamItems.some(it => {
-        const st = normalizeEquipStatus(it.inspected_status || it.mam_status);
+        const st = normalizeEquipStatus(getEquipSavedStatus(it), it);
         return st === 'แก้ไขข้อมูล' || it.is_wrong_info === true;
     });
     const infoOk = !hasWrongInfo;
@@ -540,7 +515,7 @@ function evaluateStationMatrix(item, equipDoc, torDoc, stMamBase = []) {
     const missingItems = mamItems.filter(it => it && (
         it.is_added_missing === true ||
         Boolean(it.missing_status && String(it.missing_status).trim() !== '') ||
-        normalizeEquipStatus(it.inspected_status || it.mam_status) === 'หายไป'
+        normalizeEquipStatus(getEquipSavedStatus(it), it) === 'หายไป'
     ));
     const hasMissing = item.has_missing_equip === true || missingItems.length > 0;
     const noMissingOk = !hasMissing;
@@ -699,7 +674,6 @@ async function generateInspectionPDF(
         const {
             equipmentChecks = [],
             torChecks = [],
-            mamEquipments = [],
             stationsData = {},
             totalBasinStations = 0,
             maStationCount = 0,
@@ -931,8 +905,7 @@ async function generateInspectionPDF(
             const calibDoc = matchByKey(calibrations, 'myData1', 'myDataPeriod', 'myData0');
             if (calibDoc && calibDoc._id) matchedCalibIds.add(String(calibDoc._id));
 
-            const stMamBase = mamEquipments.filter(m => normalizeCode(m.station_id || m.station_code) === normSt);
-            const matrix = evaluateStationMatrix(item, equipDoc, torDoc, stMamBase);
+            const matrix = evaluateStationMatrix(item, equipDoc, torDoc);
             const stName = lookupStationName(item.id_name, item.code || basin) || item.name_id || item.id_name || '-';
 
             // ชื่อผู้ตรวจสอบสถานี = คนทำไฟล์ mam_equipment.html | ชื่อผู้สอบเทียบ = คนทำไฟล์ tor_inspection.html
@@ -977,7 +950,6 @@ async function generateInspectionPDF(
                 equipDoc,
                 torDoc,
                 calibDoc,
-                stMamBase,
                 matrix,
                 inspectorName,
                 inspectorRole,
@@ -1424,7 +1396,7 @@ async function generateInspectionPDF(
 
         for (let sIdx = 0; sIdx < stationBundle.length; sIdx++) {
             const bundle = stationBundle[sIdx];
-            const { item, stCode, stName, stBasin, itemPNum, equipDoc, torDoc, calibDoc, stMamBase, matrix, inspectorName, inspectorRole, equipInspectorName, equipInspectorRole, torInspectorName, calibratorName } = bundle;
+            const { item, stCode, stName, stBasin, itemPNum, equipDoc, torDoc, calibDoc, matrix, inspectorName, inspectorRole, equipInspectorName, equipInspectorRole, torInspectorName, calibratorName } = bundle;
 
             // ------------------------------------------------------------------------
             // หน้า 5+ (ต่อสถานี): แบบฟอร์มบันทึกผลการตรวจสอบอุปกรณ์สนามและตรวจรับงานรายสถานี
@@ -1488,13 +1460,12 @@ async function generateInspectionPDF(
                 checklistRows.push({ name: 'สอบเทียบน้ำฝน (R)', status: matrix.calibROk ? 'ผ่าน' : 'ไม่ผ่าน', isBad: !matrix.calibROk, isWrongInfo: false });
             }
 
-            const activeEquipItems = matrix.mamItems.length > 0
-                ? matrix.mamItems
-                : stMamBase.filter(m => ['ใช้งานได้', 'ใช้งานไม่ได้', 'ปกติ', 'ขัดข้อง', 'ชำรุด'].includes(String(m.mam_status || '').trim()));
+            // ดึงรายการอุปกรณ์จาก collection equipmentchecks เท่านั้น (ไม่ fallback ไป mam_equipment ดิบ)
+            const activeEquipItems = Array.isArray(matrix.mamItems) ? matrix.mamItems : [];
 
             if (activeEquipItems.length > 0) {
                 activeEquipItems.slice(0, 27).forEach(eq => {
-                    const normSt = normalizeEquipStatus(eq.inspected_status || eq.mam_status, eq);
+                    const normSt = normalizeEquipStatus(getEquipSavedStatus(eq), eq);
                     const labelParts = [eq.category || '-'];
                     if (eq.model && eq.model !== '-') labelParts.push(`(${String(eq.model).substring(0, 14)})`);
                     if (eq.is_added_missing) labelParts.push('[เพิ่มใหม่]');
@@ -1505,7 +1476,7 @@ async function generateInspectionPDF(
                         isWrongInfo: !eq.is_added_missing && (normSt === 'แก้ไขข้อมูล' || eq.is_wrong_info === true)
                     });
                 });
-            } else if (equipmentMap) {
+            } else if (equipmentMap && item.source_type !== 'mam_unified' && item.source_type !== 'app_unified') {
                 Object.keys(equipmentMap)
                     .filter(k => !['clean', 'wl', 'wl1', 'r'].includes(k))
                     .slice(0, 27)
@@ -1752,16 +1723,16 @@ async function generateInspectionPDF(
                 doc.text(safeText(rowDef.name), hX[1] + 4, hY + 3, { width: hWidths[1] - 6, align: 'left', lineBreak: false });
 
                 if (!rowDef.isHeader) {
+                    // ดึงข้อมูลตารางประวัติครุภัณฑ์ตรงจาก collection equipmentchecks เท่านั้น (ไม่ปนข้อมูลดิบจาก mam_equipment)
                     const chkItemsSource = (equipDoc && Array.isArray(equipDoc.items)) ? equipDoc.items : (matrix.mamItems || []);
-                    const chkItem = chkItemsSource.length > 0 ? matchEquipmentToRow(chkItemsSource, rowDef) : null;
-                    const baseItem = matchEquipmentToRow(stMamBase, rowDef);
-                    const eq = chkItem || baseItem;
+                    const eq = chkItemsSource.length > 0 ? matchEquipmentToRow(chkItemsSource, rowDef) : null;
 
                     if (eq) {
-                        const normStatus = normalizeEquipStatus(eq.inspected_status || eq.mam_status, eq);
+                        const normStatus = normalizeEquipStatus(getEquipSavedStatus(eq), eq);
                         const brand = String(eq.brand || '-').substring(0, 14);
                         const model = String(eq.model || '-').substring(0, 15);
                         const sn = String(eq.serial_number || '-').substring(0, 16);
+                        const savedRemark = getEquipSavedRemark(eq);
 
                         let remarkText = '-';
                         if (normStatus === 'แก้ไขข้อมูล') {
@@ -1769,12 +1740,10 @@ async function generateInspectionPDF(
                             if (eq.corrected_brand) corrParts.push(eq.corrected_brand);
                             if (eq.corrected_model) corrParts.push(eq.corrected_model);
                             if (eq.corrected_sn) corrParts.push(`S/N:${eq.corrected_sn}`);
-                            remarkText = corrParts.length > 0 ? corrParts.join(' ') : (eq.inspected_remark || 'กรอกข้อมูลผิด');
-                        } else if (chkItem) {
+                            remarkText = corrParts.length > 0 ? corrParts.join(' ') : (savedRemark || 'กรอกข้อมูลผิด');
+                        } else {
                             const dStr = getShortThaiDate((equipDoc && equipDoc.timestamp) || item.timestamp);
-                            remarkText = eq.inspected_remark ? `${eq.inspected_remark} (${dStr})` : dStr;
-                        } else if (eq.install_date && eq.install_date !== '-') {
-                            remarkText = eq.install_date;
+                            remarkText = savedRemark ? `${savedRemark} (${dStr})` : dStr;
                         }
 
                         doc.font('ThaiRegular').fontSize(6.6).fillColor('#1e293b');
@@ -1830,7 +1799,7 @@ async function generateInspectionPDF(
                         if (idx > 0) doc.moveTo(x, misY).lineTo(x, misY + 18).stroke('#cbd5e1');
                     });
 
-                    const normSt = normalizeEquipStatus(mItem.inspected_status || mItem.mam_status || (mItem.is_added_missing ? 'ปกติ' : 'หายไป'), mItem);
+                    const normSt = normalizeEquipStatus(getEquipSavedStatus(mItem), mItem);
                     const stColor = normSt === 'ปกติ' ? '#15803d' : (normSt === 'แก้ไขข้อมูล' ? '#d97706' : '#dc2626');
                     const catLabel = `${mItem.category || '-'}${mItem.is_added_missing ? ' [เพิ่มใหม่]' : ''}`;
 
@@ -1846,9 +1815,10 @@ async function generateInspectionPDF(
                     doc.font('ThaiBold').fontSize(7).fillColor(stColor);
                     doc.text(safeText(normSt), hX[5] + 1, misY + 4, { width: hWidths[5] - 2, align: 'center', lineBreak: false });
 
+                    const savedMissingRem = getEquipSavedRemark(mItem);
                     const mRemarkCell = mItem.install_date && mItem.install_date !== '-'
                         ? mItem.install_date
-                        : (mItem.inspected_remark || (equipDoc ? getShortThaiDate(equipDoc.timestamp) : '-'));
+                        : (savedMissingRem || (equipDoc ? getShortThaiDate(equipDoc.timestamp) : '-'));
                     doc.font('ThaiRegular').fontSize(6.4).fillColor('#334155');
                     doc.text(safeText(String(mRemarkCell).substring(0, 18)), hX[6] + 2, misY + 4, { width: hWidths[6] - 4, align: 'center', lineBreak: false });
 
@@ -1858,7 +1828,7 @@ async function generateInspectionPDF(
                     doc.rect(hStartX, misY, hTotalW, 16).fillAndStroke('#fff7ed', '#cbd5e1');
                     const gpsStr = (mItem.location_point && String(mItem.location_point).trim() !== '') ? mItem.location_point : '-';
                     const instStr = (mItem.install_date && String(mItem.install_date).trim() !== '') ? mItem.install_date : '-';
-                    const remStr = (mItem.inspected_remark && String(mItem.inspected_remark).trim() !== '') ? mItem.inspected_remark : '-';
+                    const remStr = savedMissingRem || '-';
                     const missTag = mItem.is_added_missing
                         ? `${mItem.missing_status || 'หายไป (ไม่พบใน MAM / สูญหาย)'} | `
                         : '';

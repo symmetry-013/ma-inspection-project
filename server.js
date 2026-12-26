@@ -357,15 +357,20 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
     base.has_missing_equip = false;
     base.missing_items = [];
 
-    // 2. ตรวจสอบจากรายการอุปกรณ์ MAM (mam_equipment.html)
+    // 2. ตรวจสอบจากรายการอุปกรณ์ที่บันทึกไว้ใน collection equipmentchecks (จากไฟล์ mam_equipment.html เท่านั้น — ไม่ดึง mam_status มาปน)
     if (equipDoc && Array.isArray(equipDoc.items)) {
-        base.mam_items = equipDoc.items;
+        base.equipment_items = equipDoc.items;
+        base.mam_items = equipDoc.items; // คง alias ไว้เพื่อความเข้ากันได้กับหน้าอื่น
+        base.has_equipment_check = true;
         let modemCount = 0;
         let powerCount = 0;
         let cctvCount = 0;
 
         equipDoc.items.forEach(it => {
-            const rawSt = (it.inspected_status !== undefined && it.inspected_status !== '') ? it.inspected_status : it.mam_status;
+            if (!it) return;
+            const rawSt = (it.equip_status !== undefined && it.equip_status !== '')
+                ? it.equip_status
+                : ((it.inspected_status !== undefined && it.inspected_status !== '') ? it.inspected_status : 'ปกติ');
             const st = (rawSt === null || rawSt === undefined) ? '' : String(rawSt).trim();
             const stLower = st.toLowerCase();
             const isWrongInfo = (st === 'แก้ไขข้อมูล' || st === 'แก้ไข ข้อมูล' || it.is_wrong_info === true);
@@ -524,91 +529,9 @@ async function buildUnifiedInspections(filterOptions = {}) {
         stationField: 'id_name'
     });
 
-    // เสริม install_date / brand / model จากฐานข้อมูล MAM ให้ equipList และตรวจสถานะ RTU T-Box LT2 ของสถานีที่ยังไม่มี mam_items
-    // เพื่อให้หน้า report_summary.html, report_inspection.html, defects.html และ PDF คำนวณตรงกัน 100%
-    const baseLt2StationSet = new Set();
-    try {
-        const hasAnyRecords = equipList.length > 0 || torList.length > 0 || legacyList.length > 0;
-        if (hasAnyRecords) {
-            const mamBaseDocs = await MamEquipment.find({}, {
-                equipment_id: 1, id: 1, serial_number: 1, station_id: 1, category: 1, install_date: 1, brand: 1, model: 1, mam_status: 1
-            }).lean();
-            const baseById = new Map();
-            const baseByStSn = new Map();
-            const baseByStation = new Map();
-            mamBaseDocs.forEach(b => {
-                if (!b) return;
-                const idKey = cleanExcelFormulaEscape(b.equipment_id || b.id || '');
-                const stKey = normalizeStationCode(cleanExcelFormulaEscape(b.station_id || ''));
-                const snKey = String(cleanExcelFormulaEscape(b.serial_number || '')).trim().toLowerCase();
-                if (idKey) baseById.set(idKey, b);
-                if (stKey && snKey && snKey !== '-') baseByStSn.set(`${stKey}_${snKey}`, b);
-                if (stKey) {
-                    if (!baseByStation.has(stKey)) baseByStation.set(stKey, []);
-                    baseByStation.get(stKey).push(b);
-                }
-            });
-
-            // ระบุสถานีที่มี RTU T-Box LT2 ใช้งานได้ตามวันติดตั้งล่าสุดในฐานข้อมูล MAM
-            const parseDayMs = (val) => {
-                const s = String(val || '').trim();
-                if (!s || s === '-') return -1;
-                const toCe = (y) => (y >= 2400 ? y - 543 : y);
-                let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
-                if (m) return Date.UTC(toCe(parseInt(m[1], 10)), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
-                m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
-                if (m) return Date.UTC(toCe(parseInt(m[3], 10)), parseInt(m[2], 10) - 1, parseInt(m[1], 10));
-                const t = Date.parse(s);
-                if (!Number.isFinite(t)) return -1;
-                const d = new Date(t);
-                return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-            };
-            const isBrokenSt = (v) => ['false', 'o', 'ชำรุด', 'ขัดข้อง', '0', 'ไม่ผ่าน', 'ไม่ถูกต้อง', 'ใช้งานไม่ได้', 'หายไป', 'สูญหาย'].includes(String(v || '').trim().toLowerCase());
-
-            baseByStation.forEach((docs, stKey) => {
-                const byCat = new Map();
-                docs.forEach(d => {
-                    const ck = String(cleanExcelFormulaEscape(d.category || '')).trim().toLowerCase().replace(/\s+/g, '') || '__u__';
-                    if (!byCat.has(ck)) byCat.set(ck, []);
-                    byCat.get(ck).push(d);
-                });
-                let foundLt2 = false;
-                byCat.forEach(arr => {
-                    let maxTs = -1;
-                    arr.forEach(d => { const ts = parseDayMs(cleanExcelFormulaEscape(d.install_date)); if (ts > maxTs) maxTs = ts; });
-                    const latest = maxTs > 0 ? arr.filter(d => parseDayMs(cleanExcelFormulaEscape(d.install_date)) === maxTs) : arr;
-                    latest.forEach(d => {
-                        const txt = `${cleanExcelFormulaEscape(d.category || '')} ${cleanExcelFormulaEscape(d.brand || '')} ${cleanExcelFormulaEscape(d.model || '')}`.toLowerCase();
-                        const isLt2 = /\blt[\s\-_]?2\b/i.test(txt) || txt.includes('lt2');
-                        const isTboxOrRtu = /t[\s\-_]?box/i.test(txt) || /\brtu\b/i.test(txt);
-                        if (isLt2 && isTboxOrRtu && !isBrokenSt(cleanExcelFormulaEscape(d.mam_status))) {
-                            foundLt2 = true;
-                        }
-                    });
-                });
-                if (foundLt2) baseLt2StationSet.add(stKey);
-            });
-
-            equipList.forEach(e => {
-                if (!Array.isArray(e.items)) return;
-                const stKey = normalizeStationCode(e.station_code);
-                e.items = e.items.map(it => {
-                    if (!it) return it;
-                    const idKey = String(it.equipment_id || it.id || '').trim();
-                    const snKey = String(it.serial_number || '').trim().toLowerCase();
-                    const match = (idKey && baseById.get(idKey)) || (stKey && snKey && snKey !== '-' && baseByStSn.get(`${stKey}_${snKey}`)) || null;
-                    if (!match) return it;
-                    return {
-                        ...it,
-                        install_date: (it.install_date && it.install_date !== '-') ? it.install_date : (cleanExcelFormulaEscape(match.install_date || '-') || '-'),
-                        brand: (it.brand && it.brand !== '-') ? it.brand : (cleanExcelFormulaEscape(match.brand || '-') || '-'),
-                        model: (it.model && it.model !== '-') ? it.model : (cleanExcelFormulaEscape(match.model || '-') || '-')
-                    };
-                });
-            });
-        }
-    } catch (e) {}
-
+    // แยกฐานข้อมูลชัดเจน: buildUnifiedInspections ดึงเฉพาะข้อมูลจาก collection ของระบบเราเอง
+    // ได้แก่ torchecks (จาก tor_inspection.html), equipmentchecks (จาก mam_equipment.html) และ inspections (เดิม)
+    // จะไม่นำข้อมูลดิบจาก mam_equipment มาทับหรือปะปนกับข้อมูลที่เราบันทึกไว้เด็ดขาด
     const unifiedMap = new Map();
 
     // 1. จับคู่ TorCheck กับ EquipmentCheck ตาม ปี >> งวด >> ลุ่ม >> สถานี
@@ -670,10 +593,7 @@ async function buildUnifiedInspections(filterOptions = {}) {
         }
     });
 
-    const resultList = Array.from(unifiedMap.values()).map(rec => ({
-        ...rec,
-        has_base_tbox_lt2: baseLt2StationSet.has(normalizeStationCode(rec.id_name))
-    }));
+    const resultList = Array.from(unifiedMap.values());
     resultList.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
     return {
         unifiedList: resultList,
@@ -721,14 +641,15 @@ mongoose.connect(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/ma_inspec
   .then(() => console.log('✅ Connected to MongoDB'))
   .catch(err => console.error('❌ MongoDB Connection Error:', err));
 
+// แยก Collection ใน MongoDB ชัดเจนตามไฟล์ใช้งานของเรา (ไม่เขียนทับ collection ของ MAM: mam_equipment / mam_tor_tasks)
 const InspectionSchema = new mongoose.Schema({
     timestamp: { type: Date, default: Date.now }
-}, { strict: false, timestamps: true });
+}, { strict: false, timestamps: true, collection: 'inspections' });
 const Inspection = mongoose.model('Inspection', InspectionSchema);
 
 const CalibrationSchema = new mongoose.Schema({
     timestamp: { type: Date, default: Date.now }
-}, { strict: false, timestamps: true });
+}, { strict: false, timestamps: true, collection: 'calibrations' });
 const Calibration = mongoose.model('Calibration', CalibrationSchema);
 
 const EquipmentCheckSchema = new mongoose.Schema({
@@ -743,7 +664,7 @@ const EquipmentCheckSchema = new mongoose.Schema({
     inspector_username: String,
     inspector_role: String,
     timestamp: { type: Date, default: Date.now }
-}, { strict: false, timestamps: true });
+}, { strict: false, timestamps: true, collection: 'equipmentchecks' });
 const EquipmentCheck = mongoose.model('EquipmentCheck', EquipmentCheckSchema);
 
 const TorCheckSchema = new mongoose.Schema({
@@ -755,6 +676,7 @@ const TorCheckSchema = new mongoose.Schema({
     station_name: String,
     mam_record_id: String,
     evaluations: Array,
+    standard_checks: Object,
     committee_note: String,
     inspector_note: String,
     inspector_name: String,
@@ -765,7 +687,7 @@ const TorCheckSchema = new mongoose.Schema({
     geoAddress: String,
     photos: Array,
     timestamp: { type: Date, default: Date.now }
-}, { strict: false, timestamps: true });
+}, { strict: false, timestamps: true, collection: 'torchecks' });
 const TorCheck = mongoose.model('TorCheck', TorCheckSchema);
 
 const OAuthToken = mongoose.model('OAuthToken', new mongoose.Schema({
@@ -1962,34 +1884,64 @@ app.post('/api/mam/equipment-check', checkApiAuth, upload.any(), async (req, res
             }
         }
 
-        // ปรับมาตรฐานสถานะอุปกรณ์ก่อนบันทึก:
-        // - อุปกรณ์ที่เพิ่มใหม่ (is_added_missing === true): แยกสถานะการทำงานเป็น ปกติ/ชำรุด และกำหนด missing_status อัตโนมัติ
-        // - อุปกรณ์ใน MAM ปกติ: แปลง ขัดข้อง/ใช้งานไม่ได้ -> ชำรุด (คง ปกติ/ชำรุด/แก้ไขข้อมูล/หายไป)
+        const cleanBasin = String(basin || '-').trim();
+
+        // ปรับโครงสร้างและมาตรฐานข้อมูลของไฟล์ mam_equipment.html ก่อนบันทึกลง collection equipmentchecks
+        // แยกตัวแปรออกจาก mam_equipment ชัดเจน (ไม่เก็บ mam_status/mam_remark ดิบมาทับสถานะที่เราตรวจเอง)
         items = items.map(it => {
             if (!it || typeof it !== 'object') return it;
-            const rawSt = it.inspected_status;
+            const isAdded = it.is_added_missing === true;
+            const rawSt = (it.equip_status !== undefined && it.equip_status !== '')
+                ? it.equip_status
+                : it.inspected_status;
             const s = String(rawSt === undefined || rawSt === null ? '' : rawSt).trim();
             const sl = s.toLowerCase();
             const isBrokenOp = rawSt === false || sl === 'false' || s === 'ชำรุด' || s === 'ขัดข้อง' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === '0';
-            if (it.is_added_missing === true) {
-                return {
-                    ...it,
-                    inspected_status: isBrokenOp ? 'ชำรุด' : 'ปกติ',
-                    missing_status: (it.missing_status && String(it.missing_status).trim() !== '')
-                        ? String(it.missing_status).trim()
-                        : 'หายไป (ไม่พบใน MAM / สูญหาย)'
-                };
-            }
-            if (s === 'หายไป' || s === 'สูญหาย' || s === 'อุปกรณ์ที่หายไป') {
-                return { ...it, inspected_status: 'หายไป' };
-            }
-            if (s === 'แก้ไขข้อมูล' || s === 'แก้ไข ข้อมูล') {
-                return { ...it, inspected_status: 'แก้ไขข้อมูล' };
-            }
-            return { ...it, inspected_status: isBrokenOp ? 'ชำรุด' : 'ปกติ' };
-        });
 
-        const cleanBasin = String(basin || '-').trim();
+            let finalStatus = 'ปกติ';
+            if (isAdded) {
+                finalStatus = isBrokenOp ? 'ชำรุด' : 'ปกติ';
+            } else if (s === 'หายไป' || s === 'สูญหาย' || s === 'อุปกรณ์ที่หายไป') {
+                finalStatus = 'หายไป';
+            } else if (s === 'แก้ไขข้อมูล' || s === 'แก้ไข ข้อมูล') {
+                finalStatus = 'แก้ไขข้อมูล';
+            } else {
+                finalStatus = isBrokenOp ? 'ชำรุด' : 'ปกติ';
+            }
+
+            const finalRemark = String(
+                (it.equip_remark !== undefined && it.equip_remark !== null) ? it.equip_remark : (it.inspected_remark || '')
+            ).trim();
+            const refStatus = String(it.mam_ref_status || it.mam_status || (isAdded ? 'ไม่พบใน MAM' : '')).trim();
+
+            return {
+                equipment_id: String(it.equipment_id || it.id || '').trim(),
+                station_code: cleanStationCode,
+                station_name: station_name || cleanStationCode,
+                basin: cleanBasin,
+                sub_basin: String(it.sub_basin || '-').trim() || '-',
+                location_point: String(it.location_point || '-').trim() || '-',
+                category: String(it.category || '-').trim() || '-',
+                brand: String(it.brand || '-').trim() || '-',
+                model: String(it.model || '-').trim() || '-',
+                serial_number: String(it.serial_number || '-').trim() || '-',
+                install_date: String(it.install_date || '-').trim() || '-',
+                equip_status: finalStatus,
+                inspected_status: finalStatus,
+                equip_remark: finalRemark,
+                inspected_remark: finalRemark,
+                mam_ref_status: refStatus,
+                is_added_missing: isAdded,
+                missing_status: isAdded
+                    ? ((it.missing_status && String(it.missing_status).trim() !== '') ? String(it.missing_status).trim() : 'หายไป (ไม่พบใน MAM / สูญหาย)')
+                    : '',
+                is_wrong_info: !isAdded && finalStatus === 'แก้ไขข้อมูล',
+                corrected_brand: String(it.corrected_brand || '').trim(),
+                corrected_model: String(it.corrected_model || '').trim(),
+                corrected_sn: String(it.corrected_sn || '').trim(),
+                missing_photos: Array.isArray(it.missing_photos) ? it.missing_photos : [null, null, null]
+            };
+        });
         const inspectorInfo = await extractInspectorInfo(req);
         const recordData = {
             contractYear: yearVal,
@@ -2230,6 +2182,22 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 4), async (r
 
         const finalPhotos = [...basePhotos, ...uploadedPhotos].slice(0, 4);
 
+        // ทำความสะอาดโครงสร้าง evaluations ให้เก็บเฉพาะตัวแปรของไฟล์ tor_inspection.html ลงใน collection torchecks
+        const cleanEvaluations = evaluations
+            .filter(ev => ev && typeof ev === 'object')
+            .map(ev => ({
+                task_key: String(ev.task_key || '').trim(),
+                task_name: String(ev.task_name || '-').trim(),
+                task_type: String(ev.task_type || 'extra').trim(),
+                field_status: String(ev.field_status || '').trim(),
+                quantity: ev.quantity !== undefined && ev.quantity !== null ? String(ev.quantity) : '',
+                unit: String(ev.unit || '').trim(),
+                contract_required_quantity: ev.contract_required_quantity !== undefined && ev.contract_required_quantity !== null ? String(ev.contract_required_quantity) : '',
+                description: String(ev.description || '').trim(),
+                result: String(ev.result || 'ผ่าน').trim(),
+                comment: String(ev.comment || '').trim()
+            }));
+
         const inspectorInfo = await extractInspectorInfo(req);
         const recordData = {
             contractYear: yearVal,
@@ -2239,7 +2207,7 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 4), async (r
             station_id: cleanStationId,
             station_name: station_name || cleanStationId,
             mam_record_id: mam_record_id || '',
-            evaluations: evaluations,
+            evaluations: cleanEvaluations,
             standard_checks: (standard_checks && typeof standard_checks === 'object') ? standard_checks : (prevDoc ? prevDoc.standard_checks : null),
             committee_note: committee_note || '',
             inspector_note: inspector_note || '',
@@ -2396,8 +2364,59 @@ app.get('/api/report/summary-meta', checkApiAuth, async (req, res) => {
     }
 });
 
+// ดึงข้อมูลสรุปรายงานตรงจาก collection ของระบบเราเอง (equipmentchecks + torchecks + calibrations + inspections)
+// โดยไม่ดึงข้อมูลดิบจาก mam_equipment มาปะปนหรือทับผลการตรวจสอบของเรา
+app.get('/api/report/summary-data', checkApiAuth, async (req, res) => {
+    try {
+        const { year = 'all', term = 'all', basin = 'all', station = 'all' } = req.query;
+        let calibQuery = {};
+        if (String(term).toLowerCase() !== 'all') {
+            calibQuery.myDataPeriod = buildPeriodRegex(term);
+        }
+        if (String(basin).toLowerCase() !== 'all') {
+            const aliases = getBasinAliases(basin);
+            calibQuery.myData0 = aliases.length > 1 ? { $in: aliases } : basin;
+        }
+        if (String(station).toLowerCase() !== 'all' && String(station).trim() !== '') {
+            const stReg = buildStationCodeRegex(station);
+            if (stReg) calibQuery.myData1 = stReg;
+        }
+
+        const [{ unifiedList, torList, equipList }, rawCalibData] = await Promise.all([
+            buildUnifiedInspections({ year, term, basin, station }),
+            Calibration.find(calibQuery).sort({ timestamp: -1, createdAt: -1 }).lean()
+        ]);
+
+        let calibrations = deduplicateByCompositeKey(rawCalibData, {
+            yearField: 'contractYear',
+            periodField: 'myDataPeriod',
+            basinField: 'myData0',
+            stationField: 'myData1'
+        });
+        if (year && String(year).toLowerCase() !== 'all') {
+            calibrations = calibrations.filter(item => getThaiFiscalYear(item.timestamp || item.createdAt, item.contractYear) === String(year));
+        }
+
+        res.status(200).json({
+            success: true,
+            sources: {
+                equipment: 'equipmentchecks',
+                tor: 'torchecks',
+                calibration: 'calibrations',
+                legacy: 'inspections'
+            },
+            inspections: unifiedList,
+            calibrations,
+            equipmentChecks: equipList,
+            torChecks: torList
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
 // ===============================================
-// 9. การสร้าง PDF (ดึงข้อมูลรวมศูนย์จาก TorCheck + EquipmentCheck + Calibration)
+// 9. การสร้าง PDF (ดึงข้อมูลตรงจาก equipmentchecks + torchecks + calibrations ของระบบเราเท่านั้น)
 // ===============================================
 app.get('/api/report/pdf', async (req, res) => {
     try {
@@ -2409,28 +2428,21 @@ app.get('/api/report/pdf', async (req, res) => {
         const station = req.query.station || 'all';
 
         let calibQuery = {};
-        let mamEquipQuery = {};
-        
         if (String(term).toLowerCase() !== 'all') {
             calibQuery.myDataPeriod = buildPeriodRegex(term);
         }
         if (String(basin).toLowerCase() !== 'all') {
             const aliases = getBasinAliases(basin);
             calibQuery.myData0 = aliases.length > 1 ? { $in: aliases } : basin;
-            mamEquipQuery.basin = aliases.length > 1 ? { $in: aliases } : basin;
         }
         if (String(station).toLowerCase() !== 'all' && String(station).trim() !== '') {
             const stReg = buildStationCodeRegex(station);
-            if (stReg) {
-                calibQuery.myData1 = stReg;
-                mamEquipQuery.station_id = stReg;
-            }
+            if (stReg) calibQuery.myData1 = stReg;
         }
 
-        const [{ unifiedList, torList, equipList }, rawCalibData, mamEquipments, basinStats] = await Promise.all([
+        const [{ unifiedList, torList, equipList }, rawCalibData, basinStats] = await Promise.all([
             buildUnifiedInspections({ year, term, basin, station }),
             Calibration.find(calibQuery).sort({ timestamp: -1, createdAt: -1 }).lean(),
-            MamEquipment.find(mamEquipQuery).lean(),
             getSummaryBasinStats({ year, term, basin, station })
         ]);
 
@@ -2472,7 +2484,6 @@ app.get('/api/report/pdf', async (req, res) => {
             {
                 equipmentChecks: equipList,
                 torChecks: torList,
-                mamEquipments,
                 stationsData: svStationsData || {},
                 totalBasinStations: basinStats.totalBasinStations,
                 maStationCount: basinStats.maStationCount,
