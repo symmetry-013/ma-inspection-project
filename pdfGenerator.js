@@ -52,13 +52,13 @@ const fetchImageFromUrl = (url, redirectDepth = 0) => {
 // =======================================================
 const STANDARD_12_EQUIPMENT_ROWS = [
     { no: '1', name: 'RTU', isHeader: true },
-    { no: '', name: '1.1 CPU', keywords: ['cpu'], excludeKeywords: ['ai', 'di', 'do', 'i/o', 'mux', 'gprs', 'power'] },
-    { no: '', name: '1.2 AI/Mux/IO', keywords: ['rtu ai', 'rtu i/o', 'mux', 'analog', 'i/o'], wordKeywords: ['ai', 'io'] },
-    { no: '', name: '1.3 DI/DO', keywords: ['rtu di', 'rtu do', 'digital'], wordKeywords: ['di', 'do'] },
-    { no: '', name: '1.4 (1) GPRS Module', keywords: ['rtu gprs', 'gprs module', '4g module'], slotIndex: 0 },
-    { no: '', name: '1.4 (2) GPRS Module', keywords: ['rtu gprs', 'gprs module', '4g module'], slotIndex: 1 },
-    { no: '', name: '1.5 Power Module', keywords: ['rtu power', 'power module', 'psu'] },
-    { no: '', name: '1.6 Display', keywords: ['display', 'lcd', 'monitor', 'จอแสดงผล'] },
+    { no: '', name: '1.1 CPU', rtuSubModules: ['cpu'], keywords: ['cpu'], excludeKeywords: ['ai', 'di', 'do', 'i/o', 'mux', 'gprs', 'power'] },
+    { no: '', name: '1.2 AI/Mux/IO', rtuSubModules: ['ai', 'io'], keywords: ['rtu ai', 'rtu i/o', 'mux', 'analog', 'i/o'], wordKeywords: ['ai', 'io'] },
+    { no: '', name: '1.3 DI/DO', rtuSubModules: ['di', 'do'], keywords: ['rtu di', 'rtu do', 'digital'], wordKeywords: ['di', 'do'] },
+    { no: '', name: '1.4 (1) GPRS Module', rtuSubModules: ['gprs'], keywords: ['rtu gprs', 'gprs module', '4g module'], slotIndex: 0 },
+    { no: '', name: '1.4 (2) GPRS Module', rtuSubModules: ['gprs'], keywords: ['rtu gprs', 'gprs module', '4g module'], slotIndex: 1 },
+    { no: '', name: '1.5 Power Module', rtuSubModules: ['power'], keywords: ['rtu power', 'power module', 'psu'] },
+    { no: '', name: '1.6 Display', rtuSubModules: ['display'], keywords: ['display', 'lcd', 'monitor', 'จอแสดงผล'] },
     { no: '2', name: 'Edge / GPRS Modem', isHeader: true },
     { no: '', name: '2.1 เครื่องที่ 1', keywords: ['edge/gprs', 'modem', 'router', 'โมเด็ม'], excludeKeywords: ['rtu gprs'], slotIndex: 0 },
     { no: '', name: '2.2 เครื่องที่ 2', keywords: ['edge/gprs', 'modem', 'router', 'โมเด็ม'], excludeKeywords: ['rtu gprs'], slotIndex: 1 },
@@ -141,8 +141,12 @@ function getEquipSavedRemark(it) {
 }
 
 function matchEquipmentToRow(itemsList, rowDef) {
-    if (!Array.isArray(itemsList) || (!rowDef.keywords && !rowDef.wordKeywords)) return null;
-    const matched = itemsList.filter(it => {
+    if (!Array.isArray(itemsList) || (!rowDef.keywords && !rowDef.wordKeywords && !rowDef.rtuSubModules)) return null;
+    let matched = itemsList.filter(it => {
+        if (!it) return false;
+        if (Array.isArray(rowDef.rtuSubModules) && classifyEquipmentGroup(it) === 'rtu') {
+            if (rowDef.rtuSubModules.includes(classifyRtuSubModule(it))) return true;
+        }
         const cat = String(it.category || '').toLowerCase();
         const text = `${it.category || ''} ${it.location_point || ''} ${it.model || ''} ${it.brand || ''}`.toLowerCase();
         if (Array.isArray(rowDef.excludeKeywords) && rowDef.excludeKeywords.some(ex => cat.includes(ex.toLowerCase()))) {
@@ -156,7 +160,21 @@ function matchEquipmentToRow(itemsList, rowDef) {
         return hitSub || hitWord;
     });
     if (matched.length === 0) return null;
+
+    // คัดเฉพาะชุดอุปกรณ์ที่ติดตั้งล่าสุดในกลุ่มรายการนี้ (อ้างอิงวันติดตั้งล่าสุดระดับวัน เพื่อคงชุดคู่ที่ติดตั้งวันเดียวกันไว้ครบ)
+    let maxDayTs = -1;
+    matched.forEach(it => {
+        const dTs = parseInstallDateMs(it.install_date);
+        if (dTs > maxDayTs) maxDayTs = dTs;
+    });
+    if (maxDayTs > 0) {
+        matched = matched.filter(it => parseInstallDateMs(it.install_date) === maxDayTs);
+    }
+
+    // เรียงจากวันเวลาติดตั้งล่าสุดก่อน (รองรับกรณีเพิ่ม/เปลี่ยนรายการวันเดียวกันแต่คนละเวลา)
     matched.sort((a, b) => {
+        const dtDiff = parseInstallDateTimeMs(b.install_date) - parseInstallDateTimeMs(a.install_date);
+        if (dtDiff !== 0) return dtDiff;
         const score = (x) => {
             const s = String(getEquipSavedStatus(x) || '').trim();
             if (['ปกติ', 'ใช้งานได้', 'ขัดข้อง', 'ชำรุด', 'ใช้งานไม่ได้', 'แก้ไขข้อมูล', 'หายไป'].includes(s)) return 0;
@@ -209,6 +227,44 @@ function parseInstallDateMs(dateVal) {
     if (!Number.isFinite(parsed)) return -1;
     const d = new Date(parsed);
     return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+// แปลงวันเวลาที่ติดตั้ง (install_date) เป็น timestamp ละเอียดถึงวินาที (ms) รองรับทั้ง พ.ศ. และ ค.ศ.
+function parseInstallDateTimeMs(dateVal) {
+    if (!dateVal) return -1;
+    const s = String(dateVal).trim();
+    if (!s || s === '-' || s.toLowerCase() === 'null' || s.toLowerCase() === 'n/a') return -1;
+
+    const toCeYear = (y) => (y >= 2400 ? y - 543 : y);
+
+    // 1. YYYY-MM-DD[ HH:mm[:ss]] หรือ YYYY/MM/DD[ HH:mm[:ss]]
+    let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (m) {
+        const yr = toCeYear(parseInt(m[1], 10));
+        const mo = parseInt(m[2], 10) - 1;
+        const dy = parseInt(m[3], 10);
+        const hr = m[4] ? parseInt(m[4], 10) : 0;
+        const mn = m[5] ? parseInt(m[5], 10) : 0;
+        const sc = m[6] ? parseInt(m[6], 10) : 0;
+        const dt = Date.UTC(yr, mo, dy, hr, mn, sc);
+        return Number.isFinite(dt) ? dt : -1;
+    }
+
+    // 2. DD/MM/YYYY[ HH:mm[:ss]] หรือ DD-MM-YYYY[ HH:mm[:ss]]
+    m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (m) {
+        const dy = parseInt(m[1], 10);
+        const mo = parseInt(m[2], 10) - 1;
+        const yr = toCeYear(parseInt(m[3], 10));
+        const hr = m[4] ? parseInt(m[4], 10) : 0;
+        const mn = m[5] ? parseInt(m[5], 10) : 0;
+        const sc = m[6] ? parseInt(m[6], 10) : 0;
+        const dt = Date.UTC(yr, mo, dy, hr, mn, sc);
+        return Number.isFinite(dt) ? dt : -1;
+    }
+
+    const parsed = Date.parse(s);
+    return Number.isFinite(parsed) ? parsed : -1;
 }
 
 // จัดหมวดหมู่อุปกรณ์ MAM เข้าสู่ 10 หมวดหลัก (ตรงกับ mam_equipment.html)
@@ -427,6 +483,75 @@ function evaluateRtuStatus(latestItems, sensorFlags) {
     latestBySub.forEach(arr => activeRtuItems.push(...arr));
     const broken = activeRtuItems.some(it => isEquipItemBroken(it));
     return { rtuOk: !broken, isTboxMsOrMs2: false, isTboxLt2: false, activeRtuItems };
+}
+
+// คัดเฉพาะชุดอุปกรณ์ที่ติดตั้งล่าสุดสำหรับแสดงใน "ตารางประวัติครุภัณฑ์และผลการตรวจสอบอุปกรณ์ประจำสถานี"
+// - อ้างอิงจากวันเวลาที่ติดตั้งล่าสุด (install_date) เพื่อตัดชุดอุปกรณ์เก่าที่ถูกเปลี่ยนออกไปแล้ว
+// - ชุด RTU: ยึดชุดที่ติดตั้งล่าสุดตาม CPU หลัก (ไม่นำโมดูลเก่าที่วันติดตั้งน้อยกว่า CPU ล่าสุดมาแสดง และตัด RTU Power Module เมื่อเป็น T-Box MS/MS2)
+// - ชุดอุปกรณ์หมวดอื่น: คัดเฉพาะชุดที่ติดตั้งล่าสุดในแต่ละชนิด (และ matchEquipmentToRow จะกรองซ้ำตามวันเวลาล่าสุดในกลุ่มแถวเดียวกัน)
+function filterLatestEquipmentSetForHistory(itemsList, matrix = null) {
+    if (!Array.isArray(itemsList) || itemsList.length === 0) return [];
+    const cleanItems = itemsList.filter(Boolean);
+
+    const rtuItems = [];
+    const nonRtuItems = [];
+    cleanItems.forEach(it => {
+        if (classifyEquipmentGroup(it) === 'rtu') rtuItems.push(it);
+        else nonRtuItems.push(it);
+    });
+
+    const latestRtuResult = [];
+    if (rtuItems.length > 0) {
+        const bySub = new Map();
+        rtuItems.forEach(it => {
+            const sub = classifyRtuSubModule(it);
+            if (!bySub.has(sub)) bySub.set(sub, []);
+            bySub.get(sub).push(it);
+        });
+
+        const latestCpuItems = pickLatestByInstallDate(bySub.get('cpu') || []);
+        let maxCpuDayTs = -1;
+        latestCpuItems.forEach(it => {
+            const ts = parseInstallDateMs(it.install_date);
+            if (ts > maxCpuDayTs) maxCpuDayTs = ts;
+        });
+
+        const primaryForModel = latestCpuItems.length > 0 ? latestCpuItems : pickLatestByInstallDate(rtuItems);
+        const isLt2 = primaryForModel.some(isTboxLt2Item);
+        const isMsOrMs2 = !isLt2 && (
+            Boolean(matrix && matrix.isTboxMsOrMs2) ||
+            primaryForModel.some(isTboxMsOrMs2Item) ||
+            pickLatestByInstallDate(rtuItems).some(isTboxMsOrMs2Item)
+        );
+
+        if (isLt2) {
+            const activeLt2 = primaryForModel.filter(isTboxLt2Item);
+            activeLt2.sort((a, b) => parseInstallDateTimeMs(b.install_date) - parseInstallDateTimeMs(a.install_date));
+            latestRtuResult.push(...activeLt2);
+        } else {
+            bySub.forEach((arr, sub) => {
+                // รุ่น T-Box MS / MS2 ไม่มี RTU Power Module
+                if (isMsOrMs2 && sub === 'power') return;
+
+                // ตัดโมดูลของชุด RTU เก่าที่วันติดตั้งเก่ากว่าชุด CPU ปัจจุบัน
+                let filtered = arr;
+                if (maxCpuDayTs > 0 && sub !== 'cpu') {
+                    filtered = arr.filter(it => {
+                        const ts = parseInstallDateMs(it.install_date);
+                        return ts <= 0 || ts >= maxCpuDayTs;
+                    });
+                }
+                if (filtered.length === 0) return;
+
+                const latestSub = pickLatestByInstallDate(filtered);
+                latestSub.sort((a, b) => parseInstallDateTimeMs(b.install_date) - parseInstallDateTimeMs(a.install_date));
+                latestRtuResult.push(...latestSub);
+            });
+        }
+    }
+
+    const latestNonRtuResult = filterLatestInstalledEquipment(nonRtuItems);
+    return [...latestRtuResult, ...latestNonRtuResult];
 }
 
 function getPhotoUploadOrderMs(ph) {
@@ -1760,15 +1885,19 @@ async function generateInspectionPDF(
             }
 
             // ------------------------------------------------------------------------
-            // ตารางประวัติครุภัณฑ์ประจำสถานี (แนวตั้ง A4 รายงวด + คอลัมน์สถานะ + ชื่อผู้ตรวจสอบ)
+            // ตารางประวัติครุภัณฑ์ประจำสถานี (แนวตั้ง A4 รายงวด + เฉพาะชุดอุปกรณ์ที่ติดตั้งล่าสุดตามวันเวลาติดตั้ง)
             // ------------------------------------------------------------------------
             doc.addPage({ size: 'A4', layout: 'portrait', margin: 30 });
 
             doc.font('ThaiBold').fontSize(10.5).fillColor('#0f172a');
-            doc.text(safeText('ตารางประวัติครุภัณฑ์และผลการตรวจสอบอุปกรณ์ประจำสถานี (ฐานข้อมูล MAM)'), 30, 18, { width: 535, align: 'center', lineBreak: false });
+            doc.text(safeText('ตารางประวัติครุภัณฑ์และผลการตรวจสอบอุปกรณ์ประจำสถานี (เฉพาะชุดที่ติดตั้งล่าสุด)'), 30, 18, { width: 535, align: 'center', lineBreak: false });
             doc.font('ThaiRegular').fontSize(8.2).fillColor('#334155');
             const eqInspSuffix = equipInspectorName ? `  |  ผู้ตรวจ: ${equipInspectorName}` : '';
             doc.text(safeText(`สถานี ${stCode} (${String(stName).substring(0, 32)})  |  ลุ่มน้ำ: ${stBasin}  |  ปีงบ: ${contractYear || item.contractYear || '-'}  |  งวด ${itemPNum}${eqInspSuffix}`), 30, 34, { width: 535, align: 'center', lineBreak: false });
+
+            // ดึงข้อมูลตารางประวัติครุภัณฑ์ตรงจาก collection equipmentchecks เท่านั้น และคัดเฉพาะชุดอุปกรณ์ที่ติดตั้งล่าสุดตามวันเวลาติดตั้ง
+            const chkItemsSourceRaw = (equipDoc && Array.isArray(equipDoc.items)) ? equipDoc.items : (matrix.mamItems || []);
+            const latestHistoryEquipItems = filterLatestEquipmentSetForHistory(chkItemsSourceRaw, matrix);
 
             const hStartX = 30;
             const hWidths = [26, 134, 72, 78, 85, 58, 82]; // รวม 535pt
@@ -1825,9 +1954,7 @@ async function generateInspectionPDF(
                 doc.text(safeText(rowDef.name), hX[1] + 4, hY + 3, { width: hWidths[1] - 6, align: 'left', lineBreak: false });
 
                 if (!rowDef.isHeader) {
-                    // ดึงข้อมูลตารางประวัติครุภัณฑ์ตรงจาก collection equipmentchecks เท่านั้น (ไม่ปนข้อมูลดิบจาก mam_equipment)
-                    const chkItemsSource = (equipDoc && Array.isArray(equipDoc.items)) ? equipDoc.items : (matrix.mamItems || []);
-                    const eq = chkItemsSource.length > 0 ? matchEquipmentToRow(chkItemsSource, rowDef) : null;
+                    const eq = latestHistoryEquipItems.length > 0 ? matchEquipmentToRow(latestHistoryEquipItems, rowDef) : null;
 
                     if (eq) {
                         const normStatus = normalizeEquipStatus(getEquipSavedStatus(eq), eq);
@@ -2071,9 +2198,15 @@ async function generateInspectionPDF(
 module.exports = {
     generateInspectionPDF,
     evaluateStationMatrix,
+    evaluateRtuStatus,
     classifyEquipmentGroup,
+    classifyRtuSubModule,
     filterLatestInstalledEquipment,
+    filterLatestEquipmentSetForHistory,
+    matchEquipmentToRow,
+    STANDARD_12_EQUIPMENT_ROWS,
     hasWorkingTboxLt2,
     getOrderedFirst4Photos,
-    parseInstallDateMs
+    parseInstallDateMs,
+    parseInstallDateTimeMs
 };

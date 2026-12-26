@@ -859,15 +859,16 @@
                     clearLoadedInspectionState();
                     
                     Swal.fire({ 
-                        position: 'center', 
                         icon: 'success', 
                         title: result.overwritten ? 'อัปเดตทับข้อมูลเดิมสำเร็จ! 🎉' : 'บันทึกสำเร็จ! 🎉', 
                         text: result.message || 'บันทึกข้อมูลเรียบร้อยแล้ว',
-                        showConfirmButton: false, 
-                        timer: 2200,
+                        confirmButtonText: 'ตกลง',
+                        confirmButtonColor: '#0ea5e9',
                         customClass: {
                             popup: 'rounded-3xl border-4 border-white shadow-2xl',
                             title: 'font-prompt font-extrabold text-emerald-600',
+                            htmlContainer: 'font-prompt font-medium text-slate-600',
+                            confirmButton: 'font-prompt font-bold rounded-xl px-6'
                         } 
                     });
                 } else {

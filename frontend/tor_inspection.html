@@ -13,6 +13,10 @@
     
     <!-- Phosphor Icons -->
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <!-- SweetAlert2 (Light Theme) -->
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.js"></script>
     
     <!-- นำเข้าข้อมูลส่วนกลาง (hardcodedBasins, stationsData) -->
     <script src="constants.js"></script>
@@ -21,7 +25,7 @@
         tailwind.config = {
             theme: {
                 extend: {
-                    fontFamily: { sans: ['Prompt', 'sans-serif'] }
+                    fontFamily: { sans: ['Prompt', 'sans-serif'], prompt: ['Prompt', 'sans-serif'] }
                 }
             }
         }
@@ -641,6 +645,27 @@
             }
         }
 
+        function showSwalNotice(icon, title, text, confirmColor = '#ec4899') {
+            if (typeof Swal !== 'undefined') {
+                const titleColor = icon === 'success' ? 'text-emerald-600'
+                    : (icon === 'error' ? 'text-rose-600' : 'text-amber-600');
+                return Swal.fire({
+                    icon,
+                    title,
+                    text,
+                    confirmButtonText: 'ตกลง',
+                    confirmButtonColor: confirmColor,
+                    customClass: {
+                        popup: 'rounded-3xl border-4 border-white shadow-2xl',
+                        title: `font-prompt font-extrabold ${titleColor}`,
+                        htmlContainer: 'font-prompt font-medium text-slate-600',
+                        confirmButton: 'font-prompt font-bold rounded-xl px-6'
+                    }
+                });
+            }
+            alert(`${title}\n${text || ''}`);
+        }
+
         // ฟังก์ชันจัดการการเลือกรูปภาพ (บังคับรวมทั้งหมดไม่เกิน 4 รูป)
         function handlePhotoSelect(event) {
             const files = Array.from(event.target.files || []);
@@ -648,12 +673,12 @@
 
             const remaining = Math.max(0, MAX_STATION_PHOTOS - savedExistingPhotos.length - selectedPhotoFiles.length);
             if (remaining <= 0) {
-                alert(`อัปโหลดรูปภาพได้สูงสุด ${MAX_STATION_PHOTOS} รูปต่อสถานี หากต้องการเปลี่ยนรูป กรุณาลบรูปที่ไม่ต้องการออกก่อนครับ`);
+                showSwalNotice('warning', 'ครบจำนวนรูปสูงสุดแล้ว', `อัปโหลดรูปภาพได้สูงสุด ${MAX_STATION_PHOTOS} รูปต่อสถานี หากต้องการเปลี่ยนรูป กรุณาลบรูปที่ไม่ต้องการออกก่อนครับ`, '#f59e0b');
                 event.target.value = '';
                 return;
             }
             if (files.length > remaining) {
-                alert(`อัปโหลดได้สูงสุด ${MAX_STATION_PHOTOS} รูปต่อสถานี ระบบเลือกเพิ่มให้อีก ${remaining} รูปแรกตามลำดับครับ`);
+                showSwalNotice('info', 'จำกัดจำนวนรูปภาพ', `อัปโหลดได้สูงสุด ${MAX_STATION_PHOTOS} รูปต่อสถานี ระบบเลือกเพิ่มให้อีก ${remaining} รูปแรกตามลำดับครับ`, '#0ea5e9');
             }
             selectedPhotoFiles = [...selectedPhotoFiles, ...files.slice(0, remaining)];
             event.target.value = '';
@@ -877,7 +902,7 @@
             const station = document.getElementById('stationSelect').value;
 
             if (!basin || !station) {
-                alert('กรุณาเลือกกลุ่มลุ่มน้ำและรหัสสถานีก่อนครับ');
+                showSwalNotice('warning', 'ยังไม่ได้เลือกสถานี', 'กรุณาเลือกกลุ่มลุ่มน้ำและรหัสสถานีก่อนครับ', '#ec4899');
                 return;
             }
 
@@ -1152,7 +1177,7 @@
         // บันทึกผลตรวจรับงาน TOR + พิกัด GPS + รูปถ่ายสภาพสถานี (Multipart Form-Data)
         async function saveTorEvaluation() {
             if (!hasFetchedStation) {
-                alert('กรุณากดปุ่ม "ดึงข้อมูลจากระบบ MAM ล่าสุด" ก่อนบันทึกครับ');
+                showSwalNotice('warning', 'กรุณาดึงข้อมูลก่อนบันทึก', 'กรุณากดปุ่ม "ดึงข้อมูลจากระบบ MAM ล่าสุด" ก่อนบันทึกครับ', '#ec4899');
                 return;
             }
 
@@ -1169,6 +1194,20 @@
 
             btnSave.disabled = true;
             btnSave.innerHTML = '<i class="ph-bold ph-spinner animate-spin text-xl"></i> กำลังบันทึกผลและอัปโหลดรูปภาพ...';
+
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: 'กำลังอัปโหลด... 🚀',
+                    text: 'ระบบกำลังบันทึกผลตรวจรับงานและรูปภาพสภาพสถานี กรุณารอสักครู่',
+                    allowOutsideClick: false,
+                    didOpen: () => Swal.showLoading(),
+                    customClass: {
+                        popup: 'rounded-3xl border-4 border-white shadow-2xl bg-white',
+                        title: 'font-prompt font-extrabold text-pink-600',
+                        htmlContainer: 'font-prompt font-medium text-slate-500'
+                    }
+                });
+            }
 
             try {
                 const formData = new FormData();
@@ -1210,12 +1249,11 @@
 
                 const contentType = response.headers.get("content-type") || "";
                 if (!contentType.includes("application/json")) {
-                    throw new Error("เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง กรุณาลองกดบันทึกอีกครั้ง");
+                    throw new Error("เซิร์ฟเวอร์กำลังตื่นตัว (Cold Start) กรุณารอสักครู่แล้วกดบันทึกอีกครั้ง");
                 }
 
                 const result = await response.json();
                 if (response.ok && result.success) {
-                    alert('✅ ' + (result.message || 'บันทึกผลการตรวจรับงานตาม TOR พิกัด GPS และภาพถ่ายสภาพสถานีเรียบร้อยแล้ว!'));
                     clearNewPhotos();
                     hasExistingTorCheck = true;
                     const bannerTextEl = document.getElementById('savedTorBannerText');
@@ -1227,11 +1265,18 @@
                         renderExistingPhotos();
                     }
                     document.getElementById('savedTorBanner').classList.remove('hidden');
+
+                    showSwalNotice(
+                        'success',
+                        result.overwritten ? 'อัปเดตทับข้อมูลเดิมสำเร็จ! 🎉' : 'บันทึกผลตรวจรับงานสำเร็จ! 🎉',
+                        result.message || 'บันทึกผลการตรวจรับงานตาม TOR พิกัด GPS และภาพถ่ายสภาพสถานีเรียบร้อยแล้ว',
+                        '#10b981'
+                    );
                 } else {
                     throw new Error(result.message || 'บันทึกข้อมูลไม่สำเร็จ');
                 }
             } catch (error) {
-                alert('❌ เกิดข้อผิดพลาด: ' + error.message);
+                showSwalNotice('error', 'เกิดข้อผิดพลาด 😥', error.message, '#f43f5e');
             } finally {
                 btnSave.disabled = false;
                 updateTorSaveBtnLabel();
