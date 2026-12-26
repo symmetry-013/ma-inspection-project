@@ -283,7 +283,8 @@
 
                 latestMamItems.forEach(m => {
                     const rawSt = (m.inspected_status !== undefined && m.inspected_status !== '') ? m.inspected_status : m.mam_status;
-                    if (isBrokenValue(rawSt) || m.is_added_missing === true) {
+                    const itemBroken = typeof isEquipItemBroken === 'function' ? isEquipItemBroken(m) : isBrokenValue(rawSt);
+                    if (itemBroken) {
                         mamBrokenDetails.push({
                             category: m.category || '-',
                             brand: m.brand || '-',

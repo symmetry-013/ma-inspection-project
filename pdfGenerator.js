@@ -109,14 +109,19 @@ function parsePeriodNum(periodStr) {
     return m ? m[0] : '';
 }
 
-function normalizeEquipStatus(rawStatus) {
-    if (rawStatus === false) return 'ขัดข้อง';
+function normalizeEquipStatus(rawStatus, item = null) {
+    const isAdded = Boolean(item && item.is_added_missing === true);
+    if (rawStatus === false) return 'ชำรุด';
     if (rawStatus === true) return 'ปกติ';
     const s = String(rawStatus || '').trim();
     const sl = s.toLowerCase();
+    if (isAdded) {
+        if (sl === 'false' || s === 'ชำรุด' || s === 'ขัดข้อง' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === 'ไม่ถูกต้อง' || s === '0') return 'ชำรุด';
+        return 'ปกติ';
+    }
     if (s === 'หายไป' || s === 'สูญหาย' || s === 'อุปกรณ์ที่หายไป') return 'หายไป';
     if (s === 'แก้ไขข้อมูล' || s === 'แก้ไข ข้อมูล') return 'แก้ไขข้อมูล';
-    if (sl === 'false' || s === 'ขัดข้อง' || s === 'ชำรุด' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === 'ไม่ถูกต้อง' || s === '0') return 'ขัดข้อง';
+    if (sl === 'false' || s === 'ขัดข้อง' || s === 'ชำรุด' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === 'ไม่ถูกต้อง' || s === '0') return 'ชำรุด';
     if (sl === 'true' || s === 'ปกติ' || s === 'ใช้งานได้' || s === 'ผ่าน') return 'ปกติ';
     return s || 'ปกติ';
 }
@@ -251,6 +256,13 @@ function classifyEquipmentGroup(item) {
 function isEquipItemBroken(it) {
     if (!it) return false;
     const raw = (it.inspected_status !== undefined && it.inspected_status !== '') ? it.inspected_status : it.mam_status;
+    if (it.is_added_missing === true) {
+        // อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM): ประเมินจากสถานะการทำงาน ปกติ/ชำรุด เท่านั้น ไม่ถือว่า "หายไป (ไม่พบใน MAM)" คือชำรุด
+        if (raw === false) return true;
+        if (raw === true || raw === null || raw === undefined) return false;
+        const v = String(raw).trim().toLowerCase();
+        return v === 'false' || v === 'o' || v === 'ชำรุด' || v === 'ขัดข้อง' || v === '0' || v === 'ไม่ผ่าน' || v === 'ไม่ถูกต้อง' || v === 'ใช้งานไม่ได้';
+    }
     return isBrokenValue(raw);
 }
 
@@ -394,12 +406,13 @@ function buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap) {
     if (itemsSource.length > 0) {
         itemsSource.forEach(it => {
             if (!it) return;
-            const normSt = normalizeEquipStatus(it.inspected_status || it.mam_status);
-            if (normSt === 'ขัดข้อง' || normSt === 'หายไป' || it.is_added_missing === true) {
-                const baseName = it.category || 'อุปกรณ์';
-                const suffix = normSt === 'หายไป' ? ' (หายไป)' : (it.is_added_missing ? ' (ไม่พบใน MAM)' : '');
-                addBroken(`${baseName}${suffix}`);
-            }
+            if (!isEquipItemBroken(it)) return;
+            const normSt = normalizeEquipStatus(it.inspected_status || it.mam_status, it);
+            const baseName = it.category || 'อุปกรณ์';
+            const suffix = it.is_added_missing
+                ? ' (เพิ่มใหม่/ชำรุด)'
+                : (normSt === 'หายไป' ? ' (หายไป)' : '');
+            addBroken(`${baseName}${suffix}`);
         });
         if (!matrix.powerOk) addBroken('ระบบไฟฟ้า');
     } else if (equipmentMap) {
@@ -524,7 +537,11 @@ function evaluateStationMatrix(item, equipDoc, torDoc, stMamBase = []) {
     const infoOk = !hasWrongInfo;
 
     // 15. อุปกรณ์ที่หายไป (true = ครบ, false = มีอุปกรณ์หาย หรือมีการเพิ่มอุปกรณ์ไม่พบใน MAM)
-    const missingItems = mamItems.filter(it => it && (it.is_added_missing === true || normalizeEquipStatus(it.inspected_status || it.mam_status) === 'หายไป'));
+    const missingItems = mamItems.filter(it => it && (
+        it.is_added_missing === true ||
+        Boolean(it.missing_status && String(it.missing_status).trim() !== '') ||
+        normalizeEquipStatus(it.inspected_status || it.mam_status) === 'หายไป'
+    ));
     const hasMissing = item.has_missing_equip === true || missingItems.length > 0;
     const noMissingOk = !hasMissing;
 
@@ -918,28 +935,33 @@ async function generateInspectionPDF(
             const matrix = evaluateStationMatrix(item, equipDoc, torDoc, stMamBase);
             const stName = lookupStationName(item.id_name, item.code || basin) || item.name_id || item.id_name || '-';
 
-            const inspectorName = String(
-                (torDoc && torDoc.inspector_name) ||
-                (equipDoc && equipDoc.inspector_name) ||
-                item.inspector_name ||
-                ''
-            ).trim();
-            const inspectorRole = String(
-                (torDoc && torDoc.inspector_role) ||
-                (equipDoc && equipDoc.inspector_role) ||
-                item.inspector_role ||
-                ''
-            ).trim();
+            // ชื่อผู้ตรวจสอบสถานี = คนทำไฟล์ mam_equipment.html | ชื่อผู้สอบเทียบ = คนทำไฟล์ tor_inspection.html
             const equipInspectorName = String(
                 (equipDoc && equipDoc.inspector_name) ||
                 item.equip_inspector_name ||
-                inspectorName ||
                 ''
             ).trim();
-            const calibratorName = String(
-                (calibDoc && calibDoc.inspector_name) ||
+            const equipInspectorRole = String(
+                (equipDoc && equipDoc.inspector_role) ||
+                item.equip_inspector_role ||
                 ''
             ).trim();
+            const torInspectorName = String(
+                (torDoc && torDoc.inspector_name) ||
+                item.tor_inspector_name ||
+                ''
+            ).trim();
+            const torInspectorRole = String(
+                (torDoc && torDoc.inspector_role) ||
+                item.tor_inspector_role ||
+                ''
+            ).trim();
+
+            const inspectorName = equipInspectorName || torInspectorName || String(item.inspector_name || '').trim();
+            const inspectorRole = equipInspectorName
+                ? (equipInspectorRole || String(item.inspector_role || '').trim())
+                : (torInspectorRole || String(item.inspector_role || '').trim());
+            const calibratorName = torInspectorName || String((calibDoc && calibDoc.inspector_name) || '').trim();
 
             const brokenEquipText = buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap);
             const rawNote = (equipDoc && equipDoc.inspector_note) || (torDoc && torDoc.inspector_note) || item.note || '';
@@ -960,6 +982,8 @@ async function generateInspectionPDF(
                 inspectorName,
                 inspectorRole,
                 equipInspectorName,
+                equipInspectorRole,
+                torInspectorName,
                 calibratorName,
                 brokenEquipText,
                 noteText: String(rawNote || '').trim() || '-',
@@ -1400,7 +1424,7 @@ async function generateInspectionPDF(
 
         for (let sIdx = 0; sIdx < stationBundle.length; sIdx++) {
             const bundle = stationBundle[sIdx];
-            const { item, stCode, stName, stBasin, itemPNum, equipDoc, torDoc, calibDoc, stMamBase, matrix, inspectorName, inspectorRole, equipInspectorName, calibratorName } = bundle;
+            const { item, stCode, stName, stBasin, itemPNum, equipDoc, torDoc, calibDoc, stMamBase, matrix, inspectorName, inspectorRole, equipInspectorName, equipInspectorRole, torInspectorName, calibratorName } = bundle;
 
             // ------------------------------------------------------------------------
             // หน้า 5+ (ต่อสถานี): แบบฟอร์มบันทึกผลการตรวจสอบอุปกรณ์สนามและตรวจรับงานรายสถานี
@@ -1438,10 +1462,13 @@ async function generateInspectionPDF(
             const addrText = String(item.geoAddress || '-').replace(/\s+/g, ' ').trim();
             doc.text(safeText(`พิกัด GPS: ${latLonStr}  |  สถานที่: ${addrText}`), 38, yPos + 20, { width: 520, height: 12, ellipsis: true });
 
-            const inspectorDisplay = inspectorName
-                ? `${inspectorName}${inspectorRole ? ` (${inspectorRole})` : ''}`
+            // ผู้ตรวจสอบสถานี = ชื่อคนตรวจจากไฟล์ mam_equipment.html | ผู้สอบเทียบ = ชื่อคนทำจากไฟล์ tor_inspection.html
+            const stationInspectorName = equipInspectorName || inspectorName || '';
+            const stationInspectorRole = equipInspectorName ? equipInspectorRole : inspectorRole;
+            const inspectorDisplay = stationInspectorName
+                ? `${stationInspectorName}${stationInspectorRole ? ` (${stationInspectorRole})` : ''}`
                 : '-';
-            const calibPersonDisplay = calibratorName || inspectorName || '-';
+            const calibPersonDisplay = torInspectorName || calibratorName || '-';
             doc.font('ThaiBold').fontSize(8).fillColor('#0369a1');
             doc.text(safeText(`ผู้ตรวจสอบสถานี: ${inspectorDisplay}   |   ผู้สอบเทียบ: ${calibPersonDisplay}`), 38, yPos + 34, { width: 520, height: 12, ellipsis: true });
 
@@ -1467,14 +1494,15 @@ async function generateInspectionPDF(
 
             if (activeEquipItems.length > 0) {
                 activeEquipItems.slice(0, 27).forEach(eq => {
-                    const normSt = normalizeEquipStatus(eq.inspected_status || eq.mam_status);
+                    const normSt = normalizeEquipStatus(eq.inspected_status || eq.mam_status, eq);
                     const labelParts = [eq.category || '-'];
                     if (eq.model && eq.model !== '-') labelParts.push(`(${String(eq.model).substring(0, 14)})`);
+                    if (eq.is_added_missing) labelParts.push('[เพิ่มใหม่]');
                     checklistRows.push({
                         name: labelParts.join(' '),
                         status: normSt,
-                        isBad: normSt === 'ขัดข้อง' || normSt === 'หายไป',
-                        isWrongInfo: normSt === 'แก้ไขข้อมูล' || eq.is_wrong_info === true
+                        isBad: isEquipItemBroken(eq),
+                        isWrongInfo: !eq.is_added_missing && (normSt === 'แก้ไขข้อมูล' || eq.is_wrong_info === true)
                     });
                 });
             } else if (equipmentMap) {
@@ -1485,7 +1513,7 @@ async function generateInspectionPDF(
                         const broken = isBrokenValue(item[k]);
                         checklistRows.push({
                             name: equipmentMap[k],
-                            status: broken ? 'ขัดข้อง' : 'ปกติ',
+                            status: broken ? 'ชำรุด' : 'ปกติ',
                             isBad: broken,
                             isWrongInfo: false
                         });
@@ -1655,7 +1683,7 @@ async function generateInspectionPDF(
             // รายงานสอบเทียบระดับน้ำ + น้ำฝน (กรองตามประเภทสถานีและแสดงชื่อจริงผู้สอบเทียบ)
             // ------------------------------------------------------------------------
             if (calibDoc) {
-                await renderCalibrationPages(calibDoc, stCode, stFlags, inspectorName);
+                await renderCalibrationPages(calibDoc, stCode, stFlags, torInspectorName || inspectorName);
             }
 
             // ------------------------------------------------------------------------
@@ -1730,7 +1758,7 @@ async function generateInspectionPDF(
                     const eq = chkItem || baseItem;
 
                     if (eq) {
-                        const normStatus = normalizeEquipStatus(eq.inspected_status || eq.mam_status);
+                        const normStatus = normalizeEquipStatus(eq.inspected_status || eq.mam_status, eq);
                         const brand = String(eq.brand || '-').substring(0, 14);
                         const model = String(eq.model || '-').substring(0, 15);
                         const sn = String(eq.serial_number || '-').substring(0, 16);
@@ -1802,7 +1830,7 @@ async function generateInspectionPDF(
                         if (idx > 0) doc.moveTo(x, misY).lineTo(x, misY + 18).stroke('#cbd5e1');
                     });
 
-                    const normSt = normalizeEquipStatus(mItem.inspected_status || mItem.mam_status || 'หายไป');
+                    const normSt = normalizeEquipStatus(mItem.inspected_status || mItem.mam_status || (mItem.is_added_missing ? 'ปกติ' : 'หายไป'), mItem);
                     const stColor = normSt === 'ปกติ' ? '#15803d' : (normSt === 'แก้ไขข้อมูล' ? '#d97706' : '#dc2626');
                     const catLabel = `${mItem.category || '-'}${mItem.is_added_missing ? ' [เพิ่มใหม่]' : ''}`;
 
@@ -1826,14 +1854,17 @@ async function generateInspectionPDF(
 
                     misY += 18;
 
-                    // แถบรายละเอียดเพิ่มเติม: จุดติดตั้ง (GPS) / วันติดตั้ง / หมายเหตุ
+                    // แถบรายละเอียดเพิ่มเติม: สถานะทะเบียน MAM / จุดติดตั้ง (GPS) / วันติดตั้ง / หมายเหตุ
                     doc.rect(hStartX, misY, hTotalW, 16).fillAndStroke('#fff7ed', '#cbd5e1');
                     const gpsStr = (mItem.location_point && String(mItem.location_point).trim() !== '') ? mItem.location_point : '-';
                     const instStr = (mItem.install_date && String(mItem.install_date).trim() !== '') ? mItem.install_date : '-';
                     const remStr = (mItem.inspected_remark && String(mItem.inspected_remark).trim() !== '') ? mItem.inspected_remark : '-';
-                    doc.font('ThaiRegular').fontSize(7).fillColor('#334155');
+                    const missTag = mItem.is_added_missing
+                        ? `${mItem.missing_status || 'หายไป (ไม่พบใน MAM / สูญหาย)'} | `
+                        : '';
+                    doc.font('ThaiRegular').fontSize(6.8).fillColor('#334155');
                     doc.text(
-                        safeText(`จุดติดตั้ง (GPS): ${String(gpsStr).substring(0, 32)}   |   วันติดตั้ง: ${String(instStr).substring(0, 22)}   |   หมายเหตุ: ${String(remStr).substring(0, 48)}`),
+                        safeText(`${missTag}GPS: ${String(gpsStr).substring(0, 26)} | วันติดตั้ง: ${String(instStr).substring(0, 19)} | หมายเหตุ: ${String(remStr).substring(0, 34)}`),
                         hStartX + 6, misY + 3.5, { width: hTotalW - 12, lineBreak: false }
                     );
                     misY += 22;

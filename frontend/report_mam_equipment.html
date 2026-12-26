@@ -171,7 +171,7 @@
             <div class="bg-white border-2 border-rose-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
                 <div class="w-10 h-10 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center text-xl shrink-0"><i class="ph-fill ph-x-circle"></i></div>
                 <div>
-                    <span class="block text-[10px] font-bold text-slate-400 uppercase">ขัดข้อง</span>
+                    <span class="block text-[10px] font-bold text-slate-400 uppercase">ชำรุด</span>
                     <span id="statBroken" class="block text-xl font-black text-rose-600">0</span>
                 </div>
             </div>
@@ -371,21 +371,27 @@
             }
         }
 
-        function normalizeEquipStatus(status) {
-            if (status === false) return 'ขัดข้อง';
+        function normalizeEquipStatus(status, item = null) {
+            const isAdded = Boolean(item && item.is_added_missing === true);
+            if (status === false) return 'ชำรุด';
+            if (status === true) return 'ปกติ';
             const s = String(status || '').trim();
             const sl = s.toLowerCase();
+            if (isAdded) {
+                if (sl === 'false' || s === 'ชำรุด' || s === 'ขัดข้อง' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === '0') return 'ชำรุด';
+                return 'ปกติ';
+            }
             if (s === 'หายไป' || s === 'สูญหาย' || s === 'อุปกรณ์ที่หายไป') return 'หายไป';
             if (s === 'แก้ไขข้อมูล' || s === 'แก้ไข ข้อมูล') return 'แก้ไขข้อมูล';
-            if (sl === 'false' || s === 'ขัดข้อง' || s === 'ชำรุด' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === '0') return 'ขัดข้อง';
+            if (sl === 'false' || s === 'ขัดข้อง' || s === 'ชำรุด' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === '0') return 'ชำรุด';
             if (sl === 'true' || s === 'ปกติ' || s === 'ใช้งานได้' || s === 'ผ่าน') return 'ปกติ';
             return s || 'ปกติ';
         }
 
-        function getStatusBadge(status) {
-            const norm = normalizeEquipStatus(status);
+        function getStatusBadge(status, item = null) {
+            const norm = normalizeEquipStatus(status, item);
             if (norm === 'ปกติ') return '<span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200 whitespace-nowrap"><i class="ph-bold ph-check-circle"></i> ปกติ</span>';
-            if (norm === 'ขัดข้อง') return '<span class="bg-rose-100 text-rose-700 px-2 py-0.5 rounded text-[10px] font-bold border border-rose-200 whitespace-nowrap"><i class="ph-bold ph-x-circle"></i> ขัดข้อง</span>';
+            if (norm === 'ชำรุด') return '<span class="bg-rose-100 text-rose-700 px-2 py-0.5 rounded text-[10px] font-bold border border-rose-200 whitespace-nowrap"><i class="ph-bold ph-x-circle"></i> ชำรุด</span>';
             if (norm === 'แก้ไขข้อมูล') return '<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-[10px] font-bold border border-amber-300 whitespace-nowrap"><i class="ph-bold ph-pencil-simple"></i> แก้ไขข้อมูล ★</span>';
             if (norm === 'หายไป') return '<span class="bg-red-700 text-white px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap"><i class="ph-bold ph-warning-octagon"></i> หายไป</span>';
             return `<span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded text-[10px] font-bold border border-slate-200 whitespace-nowrap">${safeEscape(norm)}</span>`;
@@ -434,14 +440,15 @@
 
                 if (Array.isArray(report.items)) {
                     report.items.forEach((item, i) => {
-                        const st = normalizeEquipStatus(item.inspected_status || item.mam_status);
                         const isAdded = item.is_added_missing === true;
+                        const st = normalizeEquipStatus(item.inspected_status || item.mam_status, item);
                         if (st === 'ปกติ') { working++; totalWorking++; }
-                        else if (st === 'ขัดข้อง') { broken++; totalBroken++; }
+                        else if (st === 'ชำรุด') { broken++; totalBroken++; }
                         else if (st === 'แก้ไขข้อมูล') { editInfo++; totalEditInfo++; }
                         else if (st === 'หายไป') { missing++; totalMissing++; }
+                        if (isAdded) { missing++; totalMissing++; }
 
-                        if (st === 'หายไป' || isAdded) {
+                        if (st === 'หายไป' || isAdded || Boolean(item.missing_status)) {
                             missingItemsList.push(item);
                         }
 
@@ -455,7 +462,7 @@
                         }
 
                         const addedTag = isAdded
-                            ? '<span class="inline-block ml-1 bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded text-[9px] font-bold">เพิ่มใหม่</span>'
+                            ? `<span class="inline-block ml-1 bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded text-[9px] font-bold">${safeEscape(item.missing_status || 'หายไป (ไม่พบใน MAM / สูญหาย)')}</span>`
                             : '';
 
                         itemsHtml += `
@@ -465,7 +472,7 @@
                                 <td class="p-2 md:p-3 text-slate-600">${safeEscape(item.brand)}<br><span class="text-[10px] text-slate-400">${safeEscape(item.model)}</span></td>
                                 <td class="p-2 md:p-3 font-mono text-sky-600">${safeEscape(item.serial_number)}</td>
                                 <td class="p-2 md:p-3 text-center whitespace-nowrap font-semibold text-amber-700">${safeEscape(installDate)}</td>
-                                <td class="p-2 md:p-3 text-center">${getStatusBadge(st)}</td>
+                                <td class="p-2 md:p-3 text-center">${getStatusBadge(st, item)}</td>
                                 <td class="p-2 md:p-3 text-rose-600 font-semibold text-[10px]">${safeEscape(remarkDisplay)}</td>
                             </tr>
                         `;
@@ -493,17 +500,17 @@
                                 const byIdx = rawPhotos[slotIdx];
                                 return (byIdx && typeof byIdx === 'object') ? byIdx : null;
                             };
-                            const mSt = normalizeEquipStatus(m.inspected_status || m.mam_status || 'หายไป');
+                            const mSt = normalizeEquipStatus(m.inspected_status || m.mam_status || (m.is_added_missing ? 'ปกติ' : 'หายไป'), m);
                             return `
                             <div class="bg-white p-3 rounded-xl border border-red-200 space-y-2">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
                                     <div class="text-xs font-extrabold text-slate-800">
                                         ${safeEscape(m.category)}
-                                        ${m.is_added_missing ? '<span class="ml-1 bg-rose-600 text-white px-1.5 py-0.5 rounded text-[9px]">เพิ่มใหม่ไม่พบใน MAM</span>' : ''}
+                                        ${m.is_added_missing ? `<span class="ml-1 bg-rose-600 text-white px-1.5 py-0.5 rounded text-[9px]">${safeEscape(m.missing_status || 'หายไป (ไม่พบใน MAM / สูญหาย)')}</span>` : ''}
                                         — ${safeEscape(m.brand || '-')} / ${safeEscape(m.model || '-')}
                                         <span class="text-sky-600 font-mono">(S/N: ${safeEscape(m.serial_number || '-')})</span>
                                     </div>
-                                    <div>${getStatusBadge(mSt)}</div>
+                                    <div>${getStatusBadge(mSt, m)}</div>
                                 </div>
                                 <div class="text-[11px] text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
                                     <span><b>จุดติดตั้ง (GPS):</b> ${safeEscape(m.location_point || '-')}</span>
@@ -555,7 +562,7 @@
                                 <span class="block text-base font-black text-emerald-600">${working}</span>
                             </div>
                             <div class="px-2.5 border-r border-slate-100">
-                                <span class="block text-[9px] font-bold text-slate-400">ขัดข้อง</span>
+                                <span class="block text-[9px] font-bold text-slate-400">ชำรุด</span>
                                 <span class="block text-base font-black text-rose-600">${broken}</span>
                             </div>
                             <div class="px-2.5 border-r border-slate-100">

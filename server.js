@@ -263,12 +263,14 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
     base.note = (equipDoc && equipDoc.inspector_note) ? equipDoc.inspector_note : ((torDoc && torDoc.inspector_note) ? torDoc.inspector_note : '-');
     base.note2 = (torDoc && torDoc.committee_note) ? torDoc.committee_note : '-';
 
-    // ชื่อจริง-นามสกุลจริงของผู้ตรวจสอบ (จาก User ที่ล็อกอินบันทึกข้อมูล)
+    // ชื่อจริง-นามสกุลจริงของผู้ตรวจสอบ (ผู้ตรวจสอบสถานี = คนทำ mam_equipment.html, ผู้สอบเทียบ = คนทำ tor_inspection.html)
     base.tor_inspector_name = (torDoc && torDoc.inspector_name) ? String(torDoc.inspector_name).trim() : '';
+    base.tor_inspector_role = (torDoc && torDoc.inspector_role) ? String(torDoc.inspector_role).trim() : '';
     base.equip_inspector_name = (equipDoc && equipDoc.inspector_name) ? String(equipDoc.inspector_name).trim() : '';
-    base.inspector_name = base.tor_inspector_name || base.equip_inspector_name || '';
-    base.inspector_username = (torDoc && torDoc.inspector_username) || (equipDoc && equipDoc.inspector_username) || '';
-    base.inspector_role = (torDoc && torDoc.inspector_role) || (equipDoc && equipDoc.inspector_role) || '';
+    base.equip_inspector_role = (equipDoc && equipDoc.inspector_role) ? String(equipDoc.inspector_role).trim() : '';
+    base.inspector_name = base.equip_inspector_name || base.tor_inspector_name || '';
+    base.inspector_username = (equipDoc && equipDoc.inspector_username) || (torDoc && torDoc.inspector_username) || '';
+    base.inspector_role = (base.equip_inspector_name ? base.equip_inspector_role : base.tor_inspector_role) || '';
 
     // ค่าเริ่มต้นให้ทุกคีย์เป็น 'ปกติ' (True)
     const allKeys = [
@@ -367,12 +369,16 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
             const st = (rawSt === null || rawSt === undefined) ? '' : String(rawSt).trim();
             const stLower = st.toLowerCase();
             const isWrongInfo = (st === 'แก้ไขข้อมูล' || st === 'แก้ไข ข้อมูล' || it.is_wrong_info === true);
-            const isMissing = (st === 'หายไป' || st === 'สูญหาย' || st === 'อุปกรณ์ที่หายไป');
             const isAddedMissing = (it.is_added_missing === true);
-            const isBroken = (rawSt === false || stLower === 'false' || st === 'ชำรุด' || st === 'ขัดข้อง' || st === 'ใช้งานไม่ได้' || st === 'ไม่ผ่าน' || st === '0' || isMissing);
+            const isMamMissing = (!isAddedMissing && (st === 'หายไป' || st === 'สูญหาย' || st === 'อุปกรณ์ที่หายไป'));
+            const hasMissingFlag = isAddedMissing || isMamMissing || Boolean(it.missing_status && String(it.missing_status).trim() !== '');
+            // สำหรับอุปกรณ์ที่เพิ่มใหม่ (is_added_missing) ใช้สถานะ ปกติ/ชำรุด เท่านั้น ไม่ถือว่า "หายไป (ไม่พบใน MAM)" คือชำรุด
+            const isBroken = isAddedMissing
+                ? (rawSt === false || stLower === 'false' || st === 'ชำรุด' || st === 'ขัดข้อง' || st === 'ใช้งานไม่ได้' || st === 'ไม่ผ่าน' || st === '0')
+                : (rawSt === false || stLower === 'false' || st === 'ชำรุด' || st === 'ขัดข้อง' || st === 'ใช้งานไม่ได้' || st === 'ไม่ผ่าน' || st === '0' || isMamMissing);
 
             if (isWrongInfo) base.has_wrong_info = true;
-            if (isMissing || isAddedMissing) {
+            if (hasMissingFlag) {
                 base.has_missing_equip = true;
                 base.missing_items.push(it);
             }
@@ -1955,6 +1961,33 @@ app.post('/api/mam/equipment-check', checkApiAuth, upload.any(), async (req, res
                 }
             }
         }
+
+        // ปรับมาตรฐานสถานะอุปกรณ์ก่อนบันทึก:
+        // - อุปกรณ์ที่เพิ่มใหม่ (is_added_missing === true): แยกสถานะการทำงานเป็น ปกติ/ชำรุด และกำหนด missing_status อัตโนมัติ
+        // - อุปกรณ์ใน MAM ปกติ: แปลง ขัดข้อง/ใช้งานไม่ได้ -> ชำรุด (คง ปกติ/ชำรุด/แก้ไขข้อมูล/หายไป)
+        items = items.map(it => {
+            if (!it || typeof it !== 'object') return it;
+            const rawSt = it.inspected_status;
+            const s = String(rawSt === undefined || rawSt === null ? '' : rawSt).trim();
+            const sl = s.toLowerCase();
+            const isBrokenOp = rawSt === false || sl === 'false' || s === 'ชำรุด' || s === 'ขัดข้อง' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === '0';
+            if (it.is_added_missing === true) {
+                return {
+                    ...it,
+                    inspected_status: isBrokenOp ? 'ชำรุด' : 'ปกติ',
+                    missing_status: (it.missing_status && String(it.missing_status).trim() !== '')
+                        ? String(it.missing_status).trim()
+                        : 'หายไป (ไม่พบใน MAM / สูญหาย)'
+                };
+            }
+            if (s === 'หายไป' || s === 'สูญหาย' || s === 'อุปกรณ์ที่หายไป') {
+                return { ...it, inspected_status: 'หายไป' };
+            }
+            if (s === 'แก้ไขข้อมูล' || s === 'แก้ไข ข้อมูล') {
+                return { ...it, inspected_status: 'แก้ไขข้อมูล' };
+            }
+            return { ...it, inspected_status: isBrokenOp ? 'ชำรุด' : 'ปกติ' };
+        });
 
         const cleanBasin = String(basin || '-').trim();
         const inspectorInfo = await extractInspectorInfo(req);

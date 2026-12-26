@@ -426,13 +426,19 @@
             return String(str || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
         };
 
-        function normalizeStatusValue(val) {
-            if (val === false) return 'ขัดข้อง';
+        const DEFAULT_ADDED_MISSING_STATUS = 'หายไป (ไม่พบใน MAM / สูญหาย)';
+
+        function normalizeStatusValue(val, isAdded = false) {
+            if (val === false) return 'ชำรุด';
             const s = String(val || '').trim();
             const sl = s.toLowerCase();
+            if (isAdded) {
+                if (sl === 'false' || s === 'ชำรุด' || s === 'ขัดข้อง' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === '0') return 'ชำรุด';
+                return 'ปกติ';
+            }
             if (s === 'หายไป' || s === 'สูญหาย' || s === 'อุปกรณ์ที่หายไป') return 'หายไป';
             if (s === 'แก้ไขข้อมูล' || s === 'แก้ไข ข้อมูล') return 'แก้ไขข้อมูล';
-            if (sl === 'false' || s === 'ขัดข้อง' || s === 'ชำรุด' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === '0') return 'ขัดข้อง';
+            if (sl === 'false' || s === 'ขัดข้อง' || s === 'ชำรุด' || s === 'ใช้งานไม่ได้' || s === 'ไม่ผ่าน' || s === '0') return 'ชำรุด';
             return 'ปกติ';
         }
 
@@ -705,8 +711,8 @@
                     const key = item.equipment_id || item.id || `${item.category}_${item.serial_number}`;
                     const prev = savedMap[key];
                     const defaultStatus = prev
-                        ? normalizeStatusValue(prev.inspected_status)
-                        : ((item.mam_status === 'ใช้งานไม่ได้' || item.mam_status === 'ชำรุด' || item.mam_status === 'ขัดข้อง') ? 'ขัดข้อง' : 'ปกติ');
+                        ? normalizeStatusValue(prev.inspected_status, false)
+                        : ((item.mam_status === 'ใช้งานไม่ได้' || item.mam_status === 'ชำรุด' || item.mam_status === 'ขัดข้อง') ? 'ชำรุด' : 'ปกติ');
                     const defaultRemark = prev ? (prev.inspected_remark || '') : (item.mam_remark || '');
 
                     return {
@@ -728,7 +734,8 @@
                     ...it,
                     _index: mamMapped.length + idx,
                     is_added_missing: true,
-                    inspected_status: normalizeStatusValue(it.inspected_status || 'หายไป'),
+                    inspected_status: normalizeStatusValue(it.inspected_status || 'ปกติ', true),
+                    missing_status: (it.missing_status && String(it.missing_status).trim() !== '') ? it.missing_status : DEFAULT_ADDED_MISSING_STATUS,
                     missing_photos: normalizePhotoSlots(it.missing_photos)
                 }));
 
@@ -882,15 +889,18 @@
         }
 
         function renderSingleEquipmentCard(item, idx, groupDef) {
-            const st = normalizeStatusValue(item.inspected_status);
+            const st = normalizeStatusValue(item.inspected_status, item.is_added_missing === true);
             const isNormal = st === 'ปกติ';
-            const isBroken = st === 'ขัดข้อง';
+            const isBroken = st === 'ชำรุด';
             const isEditInfo = st === 'แก้ไขข้อมูล';
             const isMissing = st === 'หายไป';
             const gStyle = GROUP_STYLE_MAP[(groupDef && groupDef.style) || 'slate'] || GROUP_STYLE_MAP.slate;
 
             // การ์ดสำหรับ "อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM / อุปกรณ์ที่หายไป)"
             if (item.is_added_missing === true) {
+                const autoMissingStatus = (item.missing_status && String(item.missing_status).trim() !== '')
+                    ? item.missing_status
+                    : DEFAULT_ADDED_MISSING_STATUS;
                 const isCustomCat = Boolean(item._is_custom_category) ||
                     (Boolean(item.category && String(item.category).trim() !== '') && !mamCategoriesList.includes(item.category));
 
@@ -915,6 +925,9 @@
                             <span class="bg-rose-100 text-rose-700 border border-rose-300 text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg">
                                 <i class="ph-fill ph-plus-circle"></i> อุปกรณ์ที่เพิ่มใหม่ (ไม่พบใน MAM)
                             </span>
+                            <span class="bg-red-700 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-lg">
+                                <i class="ph-bold ph-warning-octagon"></i> ${safeEscape(autoMissingStatus)} (อัตโนมัติ)
+                            </span>
                             ${groupDef ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${gStyle.cardBadge}"><i class="ph-bold ${groupDef.icon}"></i> ${safeEscape(groupDef.label)}</span>` : ''}
                         </div>
                         <button type="button" onclick="removeAddedEquipmentItem(${idx})"
@@ -932,13 +945,17 @@
                             ${customCatInputHtml}
                         </div>
                         <div>
-                            <label class="text-[11px] font-extrabold text-slate-600 block mb-1">2. สถานะ <span class="text-rose-500">*</span></label>
-                            <select onchange="updateItemStatus(${idx}, this.value)" class="w-full p-2.5 text-xs rounded-xl puffy-input bg-white">
-                                <option value="หายไป" ${st === 'หายไป' ? 'selected' : ''}>หายไป (ไม่พบใน MAM / สูญหาย)</option>
-                                <option value="ปกติ" ${st === 'ปกติ' ? 'selected' : ''}>ปกติ</option>
-                                <option value="ขัดข้อง" ${st === 'ขัดข้อง' ? 'selected' : ''}>ขัดข้อง</option>
-                                <option value="แก้ไขข้อมูล" ${st === 'แก้ไขข้อมูล' ? 'selected' : ''}>แก้ไขข้อมูล</option>
-                            </select>
+                            <label class="text-[11px] font-extrabold text-slate-600 block mb-1">2. สถานะอุปกรณ์ (ปกติ / ชำรุด) <span class="text-rose-500">*</span></label>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="updateItemStatus(${idx}, 'ปกติ')"
+                                        class="flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center justify-center gap-1 ${isNormal ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm' : 'bg-white text-slate-500 border-slate-200 hover:bg-emerald-50'}">
+                                    <i class="ph-bold ph-check-circle text-sm"></i> ปกติ
+                                </button>
+                                <button type="button" onclick="updateItemStatus(${idx}, 'ชำรุด')"
+                                        class="flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center justify-center gap-1 ${isBroken ? 'bg-rose-500 text-white border-rose-600 shadow-sm' : 'bg-white text-slate-500 border-slate-200 hover:bg-rose-50'}">
+                                    <i class="ph-bold ph-x-circle text-sm"></i> ชำรุด
+                                </button>
+                            </div>
                         </div>
                         <div>
                             <label class="text-[11px] font-extrabold text-slate-600 block mb-1">3. ยี่ห้อ (กรอกเอง)</label>
@@ -1051,15 +1068,15 @@
                         </div>
                     </div>
 
-                    <!-- ปุ่มเลือกสถานะหน้างาน 4 รูปแบบ (ตรงตามรายงาน PDF) -->
+                    <!-- ปุ่มเลือกสถานะหน้างาน 4 รูปแบบ (ปกติ / ชำรุด / แก้ไขข้อมูล / หายไป) -->
                     <div class="flex flex-wrap items-center gap-1.5 shrink-0">
                         <button type="button" onclick="updateItemStatus(${idx}, 'ปกติ')"
                                 class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isNormal ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-emerald-50'}">
                             <i class="ph-bold ph-check-circle text-sm"></i> ปกติ
                         </button>
-                        <button type="button" onclick="updateItemStatus(${idx}, 'ขัดข้อง')"
+                        <button type="button" onclick="updateItemStatus(${idx}, 'ชำรุด')"
                                 class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isBroken ? 'bg-rose-500 text-white border-rose-600 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-rose-50'}">
-                            <i class="ph-bold ph-x-circle text-sm"></i> ขัดข้อง
+                            <i class="ph-bold ph-x-circle text-sm"></i> ชำรุด
                         </button>
                         <button type="button" onclick="updateItemStatus(${idx}, 'แก้ไขข้อมูล')"
                                 class="px-3 py-2 rounded-xl text-xs font-extrabold border-2 transition-all flex items-center gap-1 ${isEditInfo ? 'bg-amber-500 text-white border-amber-600 shadow-sm' : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-amber-50'}">
@@ -1097,11 +1114,13 @@
             // สรุปจำนวนสถานะรวมทั้งสถานี
             let cntNormal = 0, cntBroken = 0, cntEdit = 0, cntMissing = 0;
             currentEquipmentItems.forEach(it => {
-                const st = normalizeStatusValue(it.inspected_status);
+                const isAdded = it.is_added_missing === true;
+                const st = normalizeStatusValue(it.inspected_status, isAdded);
                 if (st === 'ปกติ') cntNormal++;
-                else if (st === 'ขัดข้อง') cntBroken++;
+                else if (st === 'ชำรุด') cntBroken++;
                 else if (st === 'แก้ไขข้อมูล') cntEdit++;
                 else if (st === 'หายไป') cntMissing++;
+                if (isAdded) cntMissing++;
             });
 
             const allActive = activeEquipmentGroup === 'all';
@@ -1116,7 +1135,7 @@
             const groupBtnsHtml = EQUIPMENT_GROUPS.map(g => {
                 const entries = groupedBuckets[g.id] || [];
                 const count = entries.length;
-                const abnormalCount = entries.filter(e => normalizeStatusValue(e.item.inspected_status) !== 'ปกติ').length;
+                const abnormalCount = entries.filter(e => normalizeStatusValue(e.item.inspected_status, e.item.is_added_missing === true) !== 'ปกติ' || e.item.is_added_missing === true).length;
                 const isActive = activeEquipmentGroup === g.id;
                 const gStyle = GROUP_STYLE_MAP[g.style] || GROUP_STYLE_MAP.slate;
                 const stateCls = isActive
@@ -1129,7 +1148,7 @@
                     <i class="ph-bold ${g.icon} text-sm"></i>
                     <span>${safeEscape(g.label)}</span>
                     <span class="px-1.5 py-0.5 rounded-md text-[10px] font-black ${isActive ? 'bg-white/25 text-white' : (count === 0 ? 'bg-slate-200/70 text-slate-400' : 'bg-slate-100 text-slate-700')}">${count}</span>
-                    ${abnormalCount > 0 ? `<span title="มีรายการผิดปกติ/แก้ไข/หายไป ${abnormalCount} รายการ" class="w-2 h-2 rounded-full ${isActive ? 'bg-yellow-300' : 'bg-rose-500'} inline-block"></span>` : ''}
+                    ${abnormalCount > 0 ? `<span title="มีรายการชำรุด/แก้ไข/หายไป ${abnormalCount} รายการ" class="w-2 h-2 rounded-full ${isActive ? 'bg-yellow-300' : 'bg-rose-500'} inline-block"></span>` : ''}
                 </button>`;
             }).join('');
 
@@ -1141,9 +1160,9 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
                         <span class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700">ปกติ ${cntNormal}</span>
-                        ${cntBroken > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700">ขัดข้อง ${cntBroken}</span>` : ''}
+                        ${cntBroken > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700">ชำรุด ${cntBroken}</span>` : ''}
                         ${cntEdit > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800">แก้ไข ${cntEdit}</span>` : ''}
-                        ${cntMissing > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-red-100 text-red-700">หายไป ${cntMissing}</span>` : ''}
+                        ${cntMissing > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-red-100 text-red-700">ไม่พบใน MAM/หายไป ${cntMissing}</span>` : ''}
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
@@ -1241,12 +1260,14 @@
                 let gNormal = 0, gBroken = 0, gEdit = 0, gMissing = 0;
                 let hasNormalizableItem = false;
                 entries.forEach(({ item }) => {
-                    if (!item.is_added_missing) hasNormalizableItem = true;
-                    const st = normalizeStatusValue(item.inspected_status);
+                    const isAdded = item.is_added_missing === true;
+                    if (!isAdded) hasNormalizableItem = true;
+                    const st = normalizeStatusValue(item.inspected_status, isAdded);
                     if (st === 'ปกติ') gNormal++;
-                    else if (st === 'ขัดข้อง') gBroken++;
+                    else if (st === 'ชำรุด') gBroken++;
                     else if (st === 'แก้ไขข้อมูล') gEdit++;
                     else if (st === 'หายไป') gMissing++;
+                    if (isAdded) gMissing++;
                 });
 
                 const cardsHtml = isCollapsed
@@ -1268,9 +1289,9 @@
                                 </div>
                                 <div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-extrabold">
                                     <span class="text-emerald-700">ปกติ ${gNormal}</span>
-                                    ${gBroken > 0 ? `<span class="text-rose-600">• ขัดข้อง ${gBroken}</span>` : ''}
+                                    ${gBroken > 0 ? `<span class="text-rose-600">• ชำรุด ${gBroken}</span>` : ''}
                                     ${gEdit > 0 ? `<span class="text-amber-700">• แก้ไข ${gEdit}</span>` : ''}
-                                    ${gMissing > 0 ? `<span class="text-red-700">• หายไป ${gMissing}</span>` : ''}
+                                    ${gMissing > 0 ? `<span class="text-red-700">• ไม่พบใน MAM/หายไป ${gMissing}</span>` : ''}
                                 </div>
                             </div>
                         </button>
@@ -1318,7 +1339,8 @@
                 location_point: currentGpsText || '',
                 install_date: formatRealDateTime(),
                 mam_status: 'ไม่พบใน MAM',
-                inspected_status: 'หายไป',
+                inspected_status: 'ปกติ',
+                missing_status: DEFAULT_ADDED_MISSING_STATUS,
                 inspected_remark: '',
                 is_added_missing: true,
                 is_wrong_info: false,
@@ -1355,8 +1377,12 @@
 
         function updateItemStatus(idx, status) {
             if (!currentEquipmentItems[idx]) return;
-            currentEquipmentItems[idx].inspected_status = status;
-            currentEquipmentItems[idx].is_wrong_info = (status === 'แก้ไขข้อมูล');
+            const isAdded = currentEquipmentItems[idx].is_added_missing === true;
+            currentEquipmentItems[idx].inspected_status = normalizeStatusValue(status, isAdded);
+            currentEquipmentItems[idx].is_wrong_info = !isAdded && (currentEquipmentItems[idx].inspected_status === 'แก้ไขข้อมูล');
+            if (isAdded && !currentEquipmentItems[idx].missing_status) {
+                currentEquipmentItems[idx].missing_status = DEFAULT_ADDED_MISSING_STATUS;
+            }
             renderEquipmentCards();
         }
 
