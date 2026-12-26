@@ -287,6 +287,11 @@
                         : ((m.equip_status !== undefined && m.equip_status !== '') ? m.equip_status : (m.inspected_status || 'ปกติ'));
                     const itemBroken = typeof isEquipItemBroken === 'function' ? isEquipItemBroken(m) : isBrokenValue(rawSt);
                     if (itemBroken) {
+                        // สำหรับ T-Box รุ่น MS / MS2 ไม่มี RTU Power Module จึงไม่นำมานับเป็นอุปกรณ์ชำรุด
+                        if (mx && mx.isTboxMsOrMs2 && typeof classifyEquipmentGroup === 'function' && typeof classifyRtuSubModule === 'function' &&
+                            classifyEquipmentGroup(m) === 'rtu' && classifyRtuSubModule(m) === 'power') {
+                            return;
+                        }
                         const savedRemark = typeof getEquipItemRemark === 'function'
                             ? getEquipItemRemark(m)
                             : (m.equip_remark || m.inspected_remark || '');

@@ -317,18 +317,116 @@ function filterLatestInstalledEquipment(itemsList) {
     return latestOnly;
 }
 
+// แยกประเภทย่อยของโมดูล RTU (cpu, ai, di, do, io, gprs, power, display)
+function classifyRtuSubModule(it) {
+    if (!it) return 'cpu';
+    const cat = String(it.category || '').toLowerCase();
+    const text = `${it.category || ''} ${it.model || ''}`.toLowerCase();
+    if (/power|psu|แหล่งจ่ายไฟ|จ่ายไฟ/i.test(cat) || /power\s*module|\bpsu\b/i.test(text)) return 'power';
+    if (/\bai\b|analog|ms2?[\-_]ai|rtu[\s\-_]?ai/i.test(text)) return 'ai';
+    if (/\bdi\b|digital\s*in|ms2?[\-_]di|rtu[\s\-_]?di/i.test(text)) return 'di';
+    if (/\bdo\b|digital\s*out|ms2?[\-_]do|rtu[\s\-_]?do/i.test(text)) return 'do';
+    if (/gprs|modem|\b4g\b|\b5g\b/i.test(cat) || /gprs\s*module/i.test(text)) return 'gprs';
+    if (/i\/o|\bio\b|mux/i.test(cat)) return 'io';
+    if (/display|lcd|monitor|จอแสดงผล/i.test(cat)) return 'display';
+    return 'cpu';
+}
+
+function isTboxLt2Item(it) {
+    if (!it) return false;
+    const grp = classifyEquipmentGroup(it);
+    const text = `${it.category || ''} ${it.brand || ''} ${it.model || ''}`.toLowerCase();
+    const isLt2 = /\blt[\s\-_]?2\b/i.test(text) || text.includes('lt2');
+    const isTboxOrRtu = /t[\s\-_]?box/i.test(text) || grp === 'rtu';
+    return isLt2 && isTboxOrRtu;
+}
+
+function isTboxMsOrMs2Item(it) {
+    if (!it) return false;
+    if (isTboxLt2Item(it)) return false;
+    const grp = classifyEquipmentGroup(it);
+    const text = `${it.category || ''} ${it.brand || ''} ${it.model || ''}`.toLowerCase();
+    const isTbox = /t[\s\-_]?box/i.test(text) || /\btbox\b/i.test(text) || /\bms2?[\-_](cpu|ai|di|do|io|gprs|lite|32|16|8)/i.test(text);
+    const isMsModel = /\bms[\s\-_]?2\b/i.test(text) || /\bms\b/i.test(text) || /\bms2?[\-_](cpu|ai|di|do|io|gprs|lite|32|16|8)/i.test(text) || /t[\s\-_]?box[\s\-_]?ms2?\b/i.test(text);
+    return (isTbox || grp === 'rtu') && isMsModel && (isTbox || /t[\s\-_]?box/i.test(text));
+}
+
+function pickLatestByInstallDate(items) {
+    if (!Array.isArray(items) || items.length <= 1) return items || [];
+    let maxTs = -1;
+    items.forEach(it => { const ts = parseInstallDateMs(it && it.install_date); if (ts > maxTs) maxTs = ts; });
+    if (maxTs > 0) return items.filter(it => parseInstallDateMs(it && it.install_date) === maxTs);
+    return items;
+}
+
 // ตรวจสอบว่าสถานีมี RTU T-Box รุ่น LT2 ที่ยังใช้งานได้หรือไม่ จากข้อมูลที่บันทึกใน equipmentchecks เท่านั้น (รุ่นนี้มี Modem ในตัว)
 function hasWorkingTboxLt2(latestItems) {
     if (!Array.isArray(latestItems) || latestItems.length === 0) return false;
-    return latestItems.some(it => {
-        if (!it) return false;
-        const grp = classifyEquipmentGroup(it);
-        const text = `${it.category || ''} ${it.brand || ''} ${it.model || ''}`.toLowerCase();
-        const isLt2 = /\blt[\s\-_]?2\b/i.test(text) || text.includes('lt2');
-        const isTboxOrRtu = /t[\s\-_]?box/i.test(text) || grp === 'rtu';
-        if (!isLt2 || !isTboxOrRtu) return false;
-        return !isEquipItemBroken(it);
+    const rtuItems = latestItems.filter(it => it && classifyEquipmentGroup(it) === 'rtu');
+    if (rtuItems.length === 0) return false;
+    const cpuItems = rtuItems.filter(it => classifyRtuSubModule(it) === 'cpu');
+    const activeSet = pickLatestByInstallDate(cpuItems.length > 0 ? cpuItems : rtuItems);
+    return activeSet.some(it => isTboxLt2Item(it) && !isEquipItemBroken(it));
+}
+
+// ประเมินสถานะ RTU ตามรุ่นอุปกรณ์และประเภทสถานี (อ้างอิงเฉพาะชุดที่ติดตั้งล่าสุดตามวันเวลาติดตั้ง)
+// - T-Box รุ่น MS / MS2 (มี 3 โมดูลคือ CPU, AI, DI ไม่มี RTU Power Module):
+//   * สถานีน้ำ+น้ำฝน (WL,R) และสถานีน้ำ (WL): ตรวจเฉพาะ CPU และ AI (ตัวใดตัวหนึ่งชำรุด -> RTU ชำรุดทันที, ไม่นับ RTU Power Module และ DI)
+//   * สถานีน้ำฝนอย่างเดียว (R): ตรวจเฉพาะ CPU และ DI (ตัวใดตัวหนึ่งชำรุด -> RTU ชำรุดทันที, ไม่นับ RTU Power Module และ AI)
+//   * สถานีพิเศษ (NONE): ตรวจเฉพาะ CPU (ไม่นับ RTU Power Module)
+// - T-Box รุ่น LT2 (All-in-one): ตรวจจากชุด LT2 ล่าสุด (ไม่นับโมดูลเก่าจากชุดเดิมที่ถูกเปลี่ยนออก)
+// - RTU รุ่นอื่น: ตรวจโมดูลย่อยล่าสุดในแต่ละชนิดของชุด RTU ปัจจุบัน
+function evaluateRtuStatus(latestItems, sensorFlags) {
+    const rtuItems = (Array.isArray(latestItems) ? latestItems : []).filter(it => it && classifyEquipmentGroup(it) === 'rtu');
+    if (rtuItems.length === 0) {
+        return { rtuOk: true, isTboxMsOrMs2: false, isTboxLt2: false, activeRtuItems: [] };
+    }
+
+    const bySub = new Map();
+    rtuItems.forEach(it => {
+        const sub = classifyRtuSubModule(it);
+        if (!bySub.has(sub)) bySub.set(sub, []);
+        bySub.get(sub).push(it);
     });
+    const latestBySub = new Map();
+    bySub.forEach((arr, sub) => {
+        latestBySub.set(sub, pickLatestByInstallDate(arr));
+    });
+
+    const latestCpuItems = latestBySub.get('cpu') || [];
+    const primaryForModelDetect = latestCpuItems.length > 0 ? latestCpuItems : pickLatestByInstallDate(rtuItems);
+
+    const isTboxLt2 = primaryForModelDetect.some(isTboxLt2Item);
+    const isTboxMsOrMs2 = !isTboxLt2 && (
+        primaryForModelDetect.some(isTboxMsOrMs2Item) ||
+        pickLatestByInstallDate(rtuItems).some(isTboxMsOrMs2Item)
+    );
+
+    if (isTboxMsOrMs2) {
+        const requiredSubs = (sensorFlags && sensorFlags.hasWL)
+            ? ['cpu', 'ai']
+            : ((sensorFlags && sensorFlags.hasR) ? ['cpu', 'di'] : ['cpu']);
+
+        const activeRtuItems = [];
+        let broken = false;
+        requiredSubs.forEach(sub => {
+            const subItems = latestBySub.get(sub) || [];
+            activeRtuItems.push(...subItems);
+            if (subItems.some(it => isEquipItemBroken(it))) broken = true;
+        });
+        return { rtuOk: !broken, isTboxMsOrMs2: true, isTboxLt2: false, activeRtuItems };
+    }
+
+    if (isTboxLt2) {
+        const activeLt2 = primaryForModelDetect.filter(isTboxLt2Item);
+        const broken = activeLt2.some(it => isEquipItemBroken(it));
+        return { rtuOk: !broken, isTboxMsOrMs2: false, isTboxLt2: true, activeRtuItems: activeLt2 };
+    }
+
+    const activeRtuItems = [];
+    latestBySub.forEach(arr => activeRtuItems.push(...arr));
+    const broken = activeRtuItems.some(it => isEquipItemBroken(it));
+    return { rtuOk: !broken, isTboxMsOrMs2: false, isTboxLt2: false, activeRtuItems };
 }
 
 function getPhotoUploadOrderMs(ph) {
@@ -382,6 +480,8 @@ function buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap) {
         itemsSource.forEach(it => {
             if (!it) return;
             if (!isEquipItemBroken(it)) return;
+            // สำหรับ T-Box รุ่น MS / MS2 ไม่มี RTU Power Module จึงไม่นำมานับเป็นอุปกรณ์ชำรุด
+            if (matrix && matrix.isTboxMsOrMs2 && classifyEquipmentGroup(it) === 'rtu' && classifyRtuSubModule(it) === 'power') return;
             const normSt = normalizeEquipStatus(getEquipSavedStatus(it), it);
             const baseName = it.category || 'อุปกรณ์';
             const suffix = it.is_added_missing
@@ -452,10 +552,11 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
     // 4. ระบบไฟฟ้า
     const powerOk = !isBroken('power');
 
-    // 5. RTU
-    const rtuOk = hasLatestItems
-        ? !hasBrokenInGroup('rtu')
-        : !['sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc'].some(isBroken);
+    // 5. RTU (รองรับเงื่อนไข T-Box MS/MS2 แยกตามประเภทสถานี, ไม่นับ RTU Power Module, และ T-Box LT2 โดยอ้างอิงชุดที่ติดตั้งล่าสุด)
+    const rtuEval = hasLatestItems
+        ? evaluateRtuStatus(latestMamItems, sensorFlags)
+        : { rtuOk: !['sta_cpu', 'sta_ai', 'sta_di', 'sta_do', 'sta_io', 'plc'].some(isBroken), isTboxMsOrMs2: false, isTboxLt2: false, activeRtuItems: [] };
+    const rtuOk = rtuEval.rtuOk;
 
     // 6. Modem:
     // - หากสถานีเป็น RTU T-Box รุ่น LT2 ที่ใช้งานได้ ถือว่า Modem พร้อมใช้งานเสมอ
@@ -546,14 +647,14 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
         exemptGroups.add('rain_sensor');
     }
 
-    let isSystemBroken = !powerOk || !modemOk || !powerSupplyOk;
+    let isSystemBroken = !powerOk || !rtuOk || !modemOk || !powerSupplyOk;
 
     if (hasLatestItems) {
         for (const eq of latestMamItems) {
             const grp = classifyEquipmentGroup(eq);
             if (exemptGroups.has(grp)) continue;
-            // Modem และ Power Supply ประเมินด้วยเงื่อนไขสำรอง (>=2 ตัว ใช้ได้อย่างน้อย 1 ตัว) และ RTU LT2 เรียบร้อยแล้วด้านบน
-            if (grp === 'modem' || grp === 'power_supply') continue;
+            // RTU (รวม T-Box MS/MS2/LT2 + แยกตามประเภทสถานี + ไม่นับ RTU Power Module), Modem และ Power Supply ประเมินเรียบร้อยแล้วด้านบน
+            if (grp === 'rtu' || grp === 'modem' || grp === 'power_supply') continue;
             if (isEquipItemBroken(eq)) {
                 isSystemBroken = true;
                 break;
@@ -594,6 +695,7 @@ function evaluateStationMatrix(item, equipDoc, torDoc) {
         mamItems,
         latestMamItems,
         isTboxLt2Ok,
+        isTboxMsOrMs2: rtuEval.isTboxMsOrMs2,
         columns: [
             readyOk,
             cleanOk,

@@ -275,10 +275,14 @@
                 });
             });
 
-            // เสริมรายการชำรุดจากอุปกรณ์ติดตั้งล่าสุดใน MAM (อ้างอิงตาม install_date ล่าสุด)
+            // เสริมรายการชำรุดจากอุปกรณ์ติดตั้งล่าสุดใน equipmentchecks (อ้างอิงตาม install_date ล่าสุด)
             if (mx && Array.isArray(mx.latestMamItems) && mx.latestMamItems.length > 0) {
                 mx.latestMamItems.forEach(m => {
                     if (typeof isEquipItemBroken === 'function' && isEquipItemBroken(m)) {
+                        if (mx.isTboxMsOrMs2 && typeof classifyEquipmentGroup === 'function' && typeof classifyRtuSubModule === 'function' &&
+                            classifyEquipmentGroup(m) === 'rtu' && classifyRtuSubModule(m) === 'power') {
+                            return;
+                        }
                         if (m.category && !brokenList.includes(m.category)) brokenList.push(m.category);
                     }
                 });
