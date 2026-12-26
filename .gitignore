@@ -13,3 +13,11 @@ uploads/
 # ระบบปฏิบัติการ
 .DS_Store
 Thumbs.db
+
+# โฟลเดอร์และไฟล์สกิล Antigravity (ใช้งานเฉพาะในเครื่อง ห้ามอัปโหลดขึ้น GitHub)
+.agents/
+.agent/
+_agents/
+_agent/
+SKILL.md
+**/SKILL.md
