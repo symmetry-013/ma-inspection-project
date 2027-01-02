@@ -265,11 +265,13 @@ function mapMamDataToLegacyRecord(torDoc, equipDoc) {
 
     // ชื่อจริง-นามสกุลจริงของผู้ตรวจสอบ (ผู้ตรวจสอบสถานี = คนทำ mam_equipment.html, ผู้สอบเทียบ = คนทำ tor_inspection.html)
     base.tor_inspector_name = (torDoc && torDoc.inspector_name) ? String(torDoc.inspector_name).trim() : '';
+    base.tor_inspector_username = (torDoc && torDoc.inspector_username) ? String(torDoc.inspector_username).trim() : '';
     base.tor_inspector_role = (torDoc && torDoc.inspector_role) ? String(torDoc.inspector_role).trim() : '';
     base.equip_inspector_name = (equipDoc && equipDoc.inspector_name) ? String(equipDoc.inspector_name).trim() : '';
+    base.equip_inspector_username = (equipDoc && equipDoc.inspector_username) ? String(equipDoc.inspector_username).trim() : '';
     base.equip_inspector_role = (equipDoc && equipDoc.inspector_role) ? String(equipDoc.inspector_role).trim() : '';
     base.inspector_name = base.equip_inspector_name || base.tor_inspector_name || '';
-    base.inspector_username = (equipDoc && equipDoc.inspector_username) || (torDoc && torDoc.inspector_username) || '';
+    base.inspector_username = base.equip_inspector_username || base.tor_inspector_username || '';
     base.inspector_role = (base.equip_inspector_name ? base.equip_inspector_role : base.tor_inspector_role) || '';
 
     // ค่าเริ่มต้นให้ทุกคีย์เป็น 'ปกติ' (True)
@@ -499,11 +501,14 @@ async function buildUnifiedInspections(filterOptions = {}) {
         equipQuery.contractYear = String(year).trim();
     }
 
-    let [legacyList, torList, equipList] = await Promise.all([
+    let [legacyList, torList, equipList, allUsersList] = await Promise.all([
         Inspection.find(legacyQuery).sort({ timestamp: -1 }).lean(),
         TorCheck.find(torQuery).sort({ timestamp: -1 }).lean(),
-        EquipmentCheck.find(equipQuery).sort({ timestamp: -1 }).lean()
+        EquipmentCheck.find(equipQuery).sort({ timestamp: -1 }).lean(),
+        User.find().lean()
     ]);
+
+    const userLookup = buildUserLookupMap(allUsersList);
 
     if (year !== 'all' && year !== 'ALL') {
         legacyList = legacyList.filter(item => getThaiFiscalYear(item.timestamp || item.createdAt, item.contractYear) === String(year));
@@ -593,7 +598,37 @@ async function buildUnifiedInspections(filterOptions = {}) {
         }
     });
 
-    const resultList = Array.from(unifiedMap.values());
+    const resultList = Array.from(unifiedMap.values()).map(rec => {
+        const recBasin = rec.code || rec.basin || '';
+        if (rec.equip_inspector_name || rec.equip_inspector_username) {
+            rec.equip_inspector_role = resolveInspectorRoleFromLookup(
+                userLookup,
+                rec.equip_inspector_username,
+                rec.equip_inspector_name,
+                rec.equip_inspector_role,
+                recBasin
+            );
+        }
+        if (rec.tor_inspector_name || rec.tor_inspector_username) {
+            rec.tor_inspector_role = resolveInspectorRoleFromLookup(
+                userLookup,
+                rec.tor_inspector_username,
+                rec.tor_inspector_name,
+                rec.tor_inspector_role,
+                recBasin
+            );
+        }
+        if (rec.inspector_name || rec.inspector_username) {
+            rec.inspector_role = resolveInspectorRoleFromLookup(
+                userLookup,
+                rec.inspector_username,
+                rec.inspector_name,
+                rec.inspector_role,
+                recBasin
+            );
+        }
+        return rec;
+    });
     resultList.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
     return {
         unifiedList: resultList,
@@ -703,6 +738,7 @@ const UserSchema = new mongoose.Schema({
     fullName: { type: String, required: true, trim: true },
     role: { type: String, enum: VALID_USER_ROLES, default: 'กรรมการ' },
     allowedBasins: { type: [String], default: [] },
+    committeeBasins: { type: [String], default: [] },
     active: { type: Boolean, default: true }
 }, { timestamps: true });
 const User = mongoose.model('User', UserSchema);
@@ -771,10 +807,57 @@ function formatUserProfile(userDoc) {
         fullName: userDoc.fullName,
         role: userDoc.role,
         allowedBasins: Array.isArray(userDoc.allowedBasins) ? userDoc.allowedBasins : [],
+        committeeBasins: Array.isArray(userDoc.committeeBasins) ? userDoc.committeeBasins : [],
         active: userDoc.active !== false,
         createdAt: userDoc.createdAt,
         updatedAt: userDoc.updatedAt
     };
+}
+
+// คำนวณบทบาทที่ใช้แสดงผลตามกลุ่มลุ่มน้ำที่เข้าตรวจ:
+// - สถานะ "แอดมิน" และ "กรรมการ": หากลุ่มน้ำที่ตรวจอยู่ใน committeeBasins (หรือ ALL) -> แสดงเป็น "กรรมการ"
+//   หากไม่อยู่ใน committeeBasins (หรือไม่ได้เลือกลุ่มน้ำที่เป็นกรรมการไว้เลย) -> แสดงเป็น "ตัวแทนกรรมการ" แทน
+// - สถานะ "ตัวแทนกรรมการ": แสดงเป็น "ตัวแทนกรรมการ" เสมอ
+function resolveEffectiveInspectorRole(userDoc, targetBasin = '') {
+    if (!userDoc) return '';
+    if (userDoc.role === 'ตัวแทนกรรมการ') return 'ตัวแทนกรรมการ';
+    if (userDoc.role === 'แอดมิน' || userDoc.role === 'กรรมการ') {
+        const cBasins = Array.isArray(userDoc.committeeBasins) ? userDoc.committeeBasins : [];
+        if (cBasins.includes('ALL')) return 'กรรมการ';
+        const targetKey = normalizeBasinKey(targetBasin);
+        if (targetKey && cBasins.some(b => normalizeBasinKey(b) === targetKey)) {
+            return 'กรรมการ';
+        }
+        return 'ตัวแทนกรรมการ';
+    }
+    return String(userDoc.role || '').trim();
+}
+
+function buildUserLookupMap(usersArr) {
+    const byUsername = new Map();
+    const byFullName = new Map();
+    (Array.isArray(usersArr) ? usersArr : []).forEach(u => {
+        if (!u) return;
+        const uname = String(u.username || '').trim().toLowerCase();
+        const fname = String(u.fullName || '').trim();
+        if (uname) byUsername.set(uname, u);
+        if (fname) byFullName.set(fname, u);
+    });
+    return { byUsername, byFullName };
+}
+
+function resolveInspectorRoleFromLookup(userLookup, username, fullName, savedRole, targetBasin) {
+    const uname = String(username || '').trim().toLowerCase();
+    const fname = String(fullName || '').trim();
+    const matched = (userLookup && uname && userLookup.byUsername.get(uname))
+        || (userLookup && fname && userLookup.byFullName.get(fname))
+        || null;
+    if (matched) {
+        return resolveEffectiveInspectorRole(matched, targetBasin);
+    }
+    const cleanSaved = String(savedRole || '').trim();
+    if (cleanSaved === 'แอดมิน') return 'ตัวแทนกรรมการ';
+    return cleanSaved;
 }
 
 async function resolveSessionUser(req) {
@@ -793,6 +876,7 @@ async function resolveSessionUser(req) {
             fullName: 'ผู้ดูแลระบบหลัก (Admin)',
             role: 'แอดมิน',
             allowedBasins: ['ALL'],
+            committeeBasins: [],
             active: true
         };
     }
@@ -800,14 +884,15 @@ async function resolveSessionUser(req) {
 }
 
 // ดึงชื่อจริง-นามสกุลจริงของผู้ตรวจสอบ/ผู้สอบเทียบจาก User ที่ล็อกอินอยู่ (ยืนยันผ่าน Token + DB)
-async function extractInspectorInfo(req) {
+// พร้อมคำนวณสถานะ (กรรมการ / ตัวแทนกรรมการ) ตามกลุ่มลุ่มน้ำที่เข้าตรวจ
+async function extractInspectorInfo(req, targetBasin = '') {
     try {
         const user = await resolveSessionUser(req);
         if (user && user.fullName) {
             return {
                 inspector_name: String(user.fullName).trim(),
                 inspector_username: String(user.username || '').trim(),
-                inspector_role: String(user.role || '').trim()
+                inspector_role: resolveEffectiveInspectorRole(user, targetBasin)
             };
         }
     } catch (e) {}
@@ -830,7 +915,7 @@ async function extractInspectorInfo(req) {
                 return {
                     inspector_name: String(dbUser.fullName).trim(),
                     inspector_username: String(dbUser.username || '').trim(),
-                    inspector_role: String(dbUser.role || '').trim()
+                    inspector_role: resolveEffectiveInspectorRole(dbUser, targetBasin)
                 };
             }
         } catch (e) {}
@@ -1014,6 +1099,7 @@ app.post('/api/login', async (req, res) => {
                 fullName: 'ผู้ดูแลระบบหลัก (Admin)',
                 role: 'แอดมิน',
                 allowedBasins: ['ALL'],
+                committeeBasins: [],
                 active: true
             };
             const token = signAuthToken({ id: profile.id, username: profile.username, role: profile.role });
@@ -1065,7 +1151,7 @@ app.get('/api/admin/users', requireAdmin, async (req, res) => {
 // เพิ่มสมาชิกใหม่ (เฉพาะแอดมิน)
 app.post('/api/admin/users', requireAdmin, async (req, res) => {
     try {
-        const { username, password, fullName, role, allowedBasins } = req.body || {};
+        const { username, password, fullName, role, allowedBasins, committeeBasins } = req.body || {};
         const cleanUsername = String(username || '').trim();
         const cleanFullName = String(fullName || '').trim();
         const cleanPass = String(password || '');
@@ -1091,12 +1177,17 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
             : [];
         const finalBasins = (cleanRole === 'แอดมิน' && basinsArr.length === 0) ? ['ALL'] : basinsArr;
 
+        const committeeBasinsArr = (cleanRole === 'แอดมิน' || cleanRole === 'กรรมการ') && Array.isArray(committeeBasins)
+            ? [...new Set(committeeBasins.map(b => String(b).trim()).filter(Boolean))]
+            : [];
+
         const created = await User.create({
             username: cleanUsername,
             passwordHash: hashPassword(cleanPass),
             fullName: cleanFullName,
             role: cleanRole,
             allowedBasins: finalBasins,
+            committeeBasins: committeeBasinsArr,
             active: true
         });
 
@@ -1114,7 +1205,7 @@ app.post('/api/admin/users', requireAdmin, async (req, res) => {
 app.put('/api/admin/users/:id', requireAdmin, async (req, res) => {
     try {
         const { id } = req.params;
-        const { fullName, password, role, allowedBasins, active } = req.body || {};
+        const { fullName, password, role, allowedBasins, committeeBasins, active } = req.body || {};
 
         const targetUser = await User.findById(id);
         if (!targetUser) {
@@ -1141,6 +1232,12 @@ app.put('/api/admin/users/:id', requireAdmin, async (req, res) => {
         if (Array.isArray(allowedBasins)) {
             const basinsArr = [...new Set(allowedBasins.map(b => String(b).trim()).filter(Boolean))];
             targetUser.allowedBasins = (nextRole === 'แอดมิน' && basinsArr.length === 0) ? ['ALL'] : basinsArr;
+        }
+
+        if (nextRole === 'ตัวแทนกรรมการ') {
+            targetUser.committeeBasins = [];
+        } else if (Array.isArray(committeeBasins)) {
+            targetUser.committeeBasins = [...new Set(committeeBasins.map(b => String(b).trim()).filter(Boolean))];
         }
 
         if (password && String(password).trim() !== '') {
@@ -1488,7 +1585,7 @@ app.post('/api/inspection', upload.array('photos', 10), async (req, res) => {
         const photos = [...basePhotos, ...uploadedPhotos];
         formData.photos = photos;
 
-        const inspectorInfo = await extractInspectorInfo(req);
+        const inspectorInfo = await extractInspectorInfo(req, formData.code || formData.basin || '');
         if (inspectorInfo.inspector_name) {
             formData.inspector_name = inspectorInfo.inspector_name;
             formData.inspector_username = inspectorInfo.inspector_username;
@@ -1609,7 +1706,7 @@ app.post('/api/calibration', upload.fields(calibrationUploadFields), async (req,
             }
         }));
 
-        const inspectorInfo = await extractInspectorInfo(req);
+        const inspectorInfo = await extractInspectorInfo(req, formData.myData0 || '');
         if (inspectorInfo.inspector_name) {
             formData.inspector_name = inspectorInfo.inspector_name;
             formData.inspector_username = inspectorInfo.inspector_username;
@@ -1942,7 +2039,7 @@ app.post('/api/mam/equipment-check', checkApiAuth, upload.any(), async (req, res
                 missing_photos: Array.isArray(it.missing_photos) ? it.missing_photos : [null, null, null]
             };
         });
-        const inspectorInfo = await extractInspectorInfo(req);
+        const inspectorInfo = await extractInspectorInfo(req, cleanBasin);
         const recordData = {
             contractYear: yearVal,
             period: periodLabel,
@@ -2198,7 +2295,7 @@ app.post('/api/mam/tor-check', checkApiAuth, upload.array('photos', 4), async (r
                 comment: String(ev.comment || '').trim()
             }));
 
-        const inspectorInfo = await extractInspectorInfo(req);
+        const inspectorInfo = await extractInspectorInfo(req, cleanBasin);
         const recordData = {
             contractYear: yearVal,
             period: periodNum,
@@ -2440,10 +2537,11 @@ app.get('/api/report/pdf', async (req, res) => {
             if (stReg) calibQuery.myData1 = stReg;
         }
 
-        const [{ unifiedList, torList, equipList }, rawCalibData, basinStats] = await Promise.all([
+        const [{ unifiedList, torList, equipList }, rawCalibData, basinStats, allUsersList] = await Promise.all([
             buildUnifiedInspections({ year, term, basin, station }),
             Calibration.find(calibQuery).sort({ timestamp: -1, createdAt: -1 }).lean(),
-            getSummaryBasinStats({ year, term, basin, station })
+            getSummaryBasinStats({ year, term, basin, station }),
+            User.find().lean()
         ]);
 
         let calibrationData = deduplicateByCompositeKey(rawCalibData, {
@@ -2488,7 +2586,8 @@ app.get('/api/report/pdf', async (req, res) => {
                 totalBasinStations: basinStats.totalBasinStations,
                 maStationCount: basinStats.maStationCount,
                 rawTerm: term,
-                contractYear: (year !== 'all' && year !== 'ALL') ? String(year) : getThaiFiscalYear(new Date())
+                contractYear: (year !== 'all' && year !== 'ALL') ? String(year) : getThaiFiscalYear(new Date()),
+                usersList: allUsersList
             }
         );
 

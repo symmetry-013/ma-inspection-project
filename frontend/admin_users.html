@@ -242,6 +242,38 @@
                     <div id="basinsCheckboxGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2"></div>
                 </div>
 
+                <!-- 6. ลุ่มน้ำที่เป็นกรรมการ (สำหรับสถานะ แอดมิน และ กรรมการ) -->
+                <div id="committeeBasinsSection" class="bg-emerald-50/60 p-4 md:p-5 rounded-2xl border-2 border-emerald-200">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <label class="text-xs md:text-sm font-extrabold text-emerald-800 flex items-center gap-1.5">
+                                <i class="ph-fill ph-seal-check text-emerald-600 text-lg"></i>
+                                กลุ่มลุ่มน้ำที่เป็นกรรมการ (แสดงชื่อเป็น "กรรมการ" เฉพาะลุ่มที่เลือก)
+                            </label>
+                            <p class="text-[11px] font-semibold text-emerald-700/80 mt-0.5">
+                                เลือกเป็นกรรมการแล้ว: <span id="selectedCommitteeBasinCount" class="font-extrabold text-emerald-700">0</span> กลุ่มลุ่มน้ำ
+                                <span class="text-slate-500"> • หากไปตรวจลุ่มน้ำอื่นที่ไม่ได้เลือกไว้ (หรือไม่ได้เลือกเลย) ระบบจะแสดงสถานะเป็น <b>"ตัวแทนกรรมการ"</b> แทน</span>
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" onclick="copyAllowedToCommitteeBasins()"
+                                    class="text-xs font-extrabold bg-white hover:bg-emerald-600 text-emerald-700 hover:text-white px-3 py-1.5 rounded-xl border border-emerald-300 transition-all">
+                                <i class="ph-bold ph-copy"></i> เลือกตามสิทธิ์ลุ่มน้ำ
+                            </button>
+                            <button type="button" onclick="selectAllCommitteeBasins(true)"
+                                    class="text-xs font-extrabold bg-emerald-100 hover:bg-emerald-600 text-emerald-800 hover:text-white px-3 py-1.5 rounded-xl border border-emerald-300 transition-all">
+                                <i class="ph-bold ph-checks"></i> เลือกทุกลุ่มน้ำ
+                            </button>
+                            <button type="button" onclick="selectAllCommitteeBasins(false)"
+                                    class="text-xs font-extrabold bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 px-3 py-1.5 rounded-xl border border-slate-200 transition-all">
+                                <i class="ph-bold ph-x"></i> ล้างทั้งหมด
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="committeeBasinsCheckboxGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2"></div>
+                </div>
+
                 <!-- แถบข้อความแจ้งเตือน -->
                 <div id="formAlert" class="hidden p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2"></div>
 
@@ -296,6 +328,7 @@
         let currentAdminProfile = null;
         let allUsers = [];
         let selectedBasinsSet = new Set();
+        let selectedCommitteeBasinsSet = new Set();
 
         const safeEscape = (str) => {
             if (typeof escapeHtml === 'function') return escapeHtml(str);
@@ -343,6 +376,8 @@
                 document.getElementById('adminMainView').classList.remove('hidden');
 
                 renderBasinCheckboxes();
+                renderCommitteeBasinCheckboxes();
+                onRoleChange();
                 loadUsers();
             } catch (e) {
                 showAccessDenied('ไม่สามารถตรวจสอบสิทธิ์กับเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');
@@ -363,6 +398,14 @@
 
         function onRoleChange() {
             const role = document.getElementById('inputRole').value;
+            const commSection = document.getElementById('committeeBasinsSection');
+            if (commSection) {
+                if (role === 'แอดมิน' || role === 'กรรมการ') {
+                    commSection.classList.remove('hidden');
+                } else {
+                    commSection.classList.add('hidden');
+                }
+            }
             if (role === 'แอดมิน' && selectedBasinsSet.size === 0) {
                 selectAllBasins(true);
             }
@@ -399,6 +442,47 @@
             renderBasinCheckboxes();
         }
 
+        function renderCommitteeBasinCheckboxes() {
+            const grid = document.getElementById('committeeBasinsCheckboxGrid');
+            if (!grid) return;
+            grid.innerHTML = ALL_BASINS_LIST.map(b => {
+                const checked = selectedCommitteeBasinsSet.has(b);
+                return `
+                <label onclick="toggleCommitteeBasin('${safeEscape(b)}')"
+                       class="basin-chip flex items-center gap-2 p-2.5 rounded-xl border-2 text-xs font-bold ${checked ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-300'}">
+                    <i class="ph-bold ${checked ? 'ph-check-square text-white' : 'ph-square text-slate-300'} text-base shrink-0"></i>
+                    <span class="truncate">${safeEscape(b)}</span>
+                </label>`;
+            }).join('');
+            const countEl = document.getElementById('selectedCommitteeBasinCount');
+            if (countEl) {
+                countEl.textContent =
+                    selectedCommitteeBasinsSet.size === ALL_BASINS_LIST.length && ALL_BASINS_LIST.length > 0
+                        ? `ทุกลุ่มน้ำ (${ALL_BASINS_LIST.length})`
+                        : selectedCommitteeBasinsSet.size;
+            }
+        }
+
+        function toggleCommitteeBasin(basinName) {
+            if (selectedCommitteeBasinsSet.has(basinName)) selectedCommitteeBasinsSet.delete(basinName);
+            else selectedCommitteeBasinsSet.add(basinName);
+            renderCommitteeBasinCheckboxes();
+        }
+
+        function selectAllCommitteeBasins(checked) {
+            selectedCommitteeBasinsSet.clear();
+            if (checked) {
+                ALL_BASINS_LIST.forEach(b => selectedCommitteeBasinsSet.add(b));
+            }
+            renderCommitteeBasinCheckboxes();
+        }
+
+        function copyAllowedToCommitteeBasins() {
+            selectedCommitteeBasinsSet.clear();
+            selectedBasinsSet.forEach(b => selectedCommitteeBasinsSet.add(b));
+            renderCommitteeBasinCheckboxes();
+        }
+
         function showFormAlert(type, message) {
             const box = document.getElementById('formAlert');
             box.classList.remove('hidden', 'bg-emerald-50', 'border-emerald-200', 'text-emerald-700', 'bg-rose-50', 'border-rose-200', 'text-rose-700');
@@ -422,7 +506,10 @@
             document.getElementById('inputFullName').value = '';
             document.getElementById('inputRole').value = 'กรรมการ';
             selectedBasinsSet.clear();
+            selectedCommitteeBasinsSet.clear();
             renderBasinCheckboxes();
+            renderCommitteeBasinCheckboxes();
+            onRoleChange();
 
             document.getElementById('formTitle').innerHTML = '<i class="ph-fill ph-user-plus text-indigo-600 text-xl"></i> เพิ่มสมาชิกใหม่';
             document.getElementById('btnSubmitLabel').textContent = 'บันทึกเพิ่มสมาชิก';
@@ -453,6 +540,16 @@
             }
             renderBasinCheckboxes();
 
+            selectedCommitteeBasinsSet.clear();
+            const uCommitteeBasins = Array.isArray(u.committeeBasins) ? u.committeeBasins : [];
+            if (uCommitteeBasins.includes('ALL')) {
+                ALL_BASINS_LIST.forEach(b => selectedCommitteeBasinsSet.add(b));
+            } else {
+                uCommitteeBasins.forEach(b => selectedCommitteeBasinsSet.add(b));
+            }
+            renderCommitteeBasinCheckboxes();
+            onRoleChange();
+
             document.getElementById('formTitle').innerHTML = `<i class="ph-fill ph-pencil-simple text-amber-500 text-xl"></i> แก้ไขข้อมูลและสิทธิ์: ${safeEscape(u.fullName)} (${safeEscape(u.username)})`;
             document.getElementById('btnSubmitLabel').textContent = 'บันทึกการเปลี่ยนแปลงสิทธิ์';
             document.getElementById('btnCancelEdit').classList.remove('hidden');
@@ -482,14 +579,20 @@
                 ? ['ALL']
                 : Array.from(selectedBasinsSet);
 
+            const committeeBasins = (role === 'แอดมิน' || role === 'กรรมการ')
+                ? ((selectedCommitteeBasinsSet.size === ALL_BASINS_LIST.length && ALL_BASINS_LIST.length > 0)
+                    ? ['ALL']
+                    : Array.from(selectedCommitteeBasinsSet))
+                : [];
+
             btn.disabled = true;
             try {
                 const isEdit = Boolean(editingId);
                 const url = isEdit ? `${API_BASE}/api/admin/users/${encodeURIComponent(editingId)}` : `${API_BASE}/api/admin/users`;
                 const method = isEdit ? 'PUT' : 'POST';
                 const payload = isEdit
-                    ? { fullName, role, allowedBasins, ...(password ? { password } : {}) }
-                    : { username, password, fullName, role, allowedBasins };
+                    ? { fullName, role, allowedBasins, committeeBasins, ...(password ? { password } : {}) }
+                    : { username, password, fullName, role, allowedBasins, committeeBasins };
 
                 const res = await fetch(url, {
                     method,
@@ -579,7 +682,7 @@
             const filtered = allUsers.filter(u => {
                 if (roleFilter !== 'all' && u.role !== roleFilter) return false;
                 if (keyword) {
-                    const hay = `${u.username} ${u.fullName} ${u.role} ${(u.allowedBasins || []).join(' ')}`.toLowerCase();
+                    const hay = `${u.username} ${u.fullName} ${u.role} ${(u.allowedBasins || []).join(' ')} ${(u.committeeBasins || []).join(' ')}`.toLowerCase();
                     if (!hay.includes(keyword)) return false;
                 }
                 return true;
@@ -599,6 +702,14 @@
                         ? basins.map(b => `<span class="bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-lg text-[11px] font-bold">${safeEscape(b)}</span>`).join('')
                         : '<span class="text-xs text-rose-500 font-bold">ยังไม่ได้กำหนดสิทธิ์ลุ่มน้ำ</span>');
 
+                const showCommitteeRow = (u.role === 'แอดมิน' || u.role === 'กรรมการ');
+                const cBasins = Array.isArray(u.committeeBasins) ? u.committeeBasins : [];
+                const committeeTags = cBasins.includes('ALL')
+                    ? '<span class="bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold">ทุกลุ่มน้ำ (ทั้งหมด)</span>'
+                    : (cBasins.length > 0
+                        ? cBasins.map(b => `<span class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-lg text-[11px] font-bold">${safeEscape(b)}</span>`).join('')
+                        : '<span class="bg-sky-50 text-sky-700 border border-sky-200 px-2 py-0.5 rounded-lg text-[11px] font-bold">ไม่ได้ระบุ (แสดงเป็น "ตัวแทนกรรมการ" ทุกลุ่ม)</span>');
+
                 return `
                 <div class="p-4 rounded-2xl border-2 border-slate-200 hover:border-indigo-200 bg-white transition-all flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div class="space-y-1.5">
@@ -612,6 +723,11 @@
                             <span class="text-[11px] font-bold text-slate-400 mr-1">สิทธิ์ลุ่มน้ำ:</span>
                             ${basinTags}
                         </div>
+                        ${showCommitteeRow ? `
+                        <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span class="text-[11px] font-bold text-emerald-600 mr-1"><i class="ph-fill ph-seal-check"></i> เป็นกรรมการลุ่มน้ำ:</span>
+                            ${committeeTags}
+                        </div>` : ''}
                     </div>
 
                     <div class="flex items-center gap-2 shrink-0">

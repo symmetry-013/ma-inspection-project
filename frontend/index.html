@@ -374,7 +374,8 @@
                                         username: meData.profile.username,
                                         fullName: meData.profile.fullName,
                                         role: meData.profile.role,
-                                        allowedBasins: meData.profile.allowedBasins
+                                        allowedBasins: meData.profile.allowedBasins,
+                                        committeeBasins: Array.isArray(meData.profile.committeeBasins) ? meData.profile.committeeBasins : []
                                     };
                                     storageObj.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
                                     unlockApp(updated);
@@ -463,6 +464,7 @@
                     fullName: profile.fullName || username,
                     role: profile.role || 'กรรมการ',
                     allowedBasins: Array.isArray(profile.allowedBasins) ? profile.allowedBasins : ['ALL'],
+                    committeeBasins: Array.isArray(profile.committeeBasins) ? profile.committeeBasins : [],
                     loginAt: new Date().toISOString()
                 };
 

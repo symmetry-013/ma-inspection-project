@@ -135,15 +135,20 @@ if (typeof window !== 'undefined') {
 }
 
 // =========================================================================
-// ระบบจำกัดสิทธิ์กลุ่มลุ่มน้ำตามบัญชีผู้ใช้งาน (เฉพาะแอดมินเห็นทุกลุ่มน้ำและแก้ไขสิทธิ์ได้)
+// ระบบยืนยันตัวตน (บังคับล็อกอินทุกหน้าเมื่อเปิดลิงก์โดยตรง) และจำกัดสิทธิ์กลุ่มลุ่มน้ำ
 // =========================================================================
 (function applyUserBasinPermissions() {
     if (typeof window === 'undefined') return;
     window.ALL_BASINS = [...hardcodedBasins];
 
+    const AUTH_KEY = 'rid_tele_auth_session';
+    const isLocalPcDev = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+        && (window.location.port === '3000' || window.location.port === '5000');
+    const AUTH_API_BASE = isLocalPcDev ? '' : 'https://ma-inspection-project.onrender.com';
+
     window.getCurrentAuthUser = function () {
         try {
-            const raw = localStorage.getItem('rid_tele_auth_session') || sessionStorage.getItem('rid_tele_auth_session');
+            const raw = localStorage.getItem(AUTH_KEY) || sessionStorage.getItem(AUTH_KEY);
             if (!raw) return null;
             return JSON.parse(raw);
         } catch (e) {
@@ -151,13 +156,399 @@ if (typeof window !== 'undefined') {
         }
     };
 
+    function isValidAuthSession(s) {
+        return Boolean(
+            s &&
+            s.authenticated === true &&
+            s.username && String(s.username).trim() !== '' &&
+            s.token && String(s.token).trim() !== ''
+        );
+    }
+
+    function clearStoredAuthSession() {
+        try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
+        try { sessionStorage.removeItem(AUTH_KEY); } catch (e) {}
+    }
+
+    const origFetch = (typeof window.fetch === 'function') ? window.fetch.bind(window) : null;
+
+    function injectAuthGateStyles() {
+        if (typeof document === 'undefined' || document.getElementById('rid-auth-gate-style')) return;
+        const style = document.createElement('style');
+        style.id = 'rid-auth-gate-style';
+        style.textContent = `
+            html.rid-auth-locked, html.rid-auth-locked body {
+                overflow: hidden !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                min-height: 100vh !important;
+                background-color: #fffbeb !important;
+            }
+            html.rid-auth-locked body > *:not(#ridAuthGateOverlay) {
+                display: none !important;
+                visibility: hidden !important;
+            }
+            #ridAuthGateOverlay {
+                position: fixed !important;
+                inset: 0 !important;
+                z-index: 2147483647 !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                padding: 16px !important;
+                background-color: #fffbeb !important;
+                background-image: radial-gradient(#fde047 1.5px, transparent 1.5px) !important;
+                background-size: 24px 24px !important;
+                font-family: 'Prompt', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+                box-sizing: border-box !important;
+                overflow-y: auto !important;
+            }
+            #ridAuthGateOverlay * {
+                box-sizing: border-box;
+                font-family: 'Prompt', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            }
+            .rid-gate-card {
+                width: 100%;
+                max-width: 430px;
+                background: #ffffff;
+                border-radius: 28px;
+                border: 4px solid #f8fafc;
+                border-top: 8px solid #ec4899;
+                box-shadow: 0 20px 45px -10px rgba(15, 23, 42, 0.14);
+                padding: 28px 26px;
+                color: #334155;
+            }
+            .rid-gate-header {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                text-align: center;
+                margin-bottom: 22px;
+            }
+            .rid-gate-icon {
+                width: 64px;
+                height: 64px;
+                border-radius: 22px;
+                background: #fce7f3;
+                border: 4px solid #fbcfe8;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: #ec4899;
+                margin-bottom: 12px;
+            }
+            .rid-gate-badge {
+                display: inline-block;
+                font-size: 11px;
+                font-weight: 800;
+                background: #fdf2f8;
+                color: #db2777;
+                padding: 4px 12px;
+                border-radius: 999px;
+                border: 1px solid #fbcfe8;
+                margin-bottom: 8px;
+            }
+            .rid-gate-title {
+                margin: 0;
+                font-size: 20px;
+                font-weight: 900;
+                color: #1e293b;
+                line-height: 1.3;
+            }
+            .rid-gate-sub {
+                margin: 6px 0 0 0;
+                font-size: 12px;
+                font-weight: 600;
+                color: #64748b;
+                line-height: 1.5;
+            }
+            .rid-gate-field {
+                margin-bottom: 14px;
+            }
+            .rid-gate-label {
+                display: block;
+                font-size: 12px;
+                font-weight: 800;
+                color: #475569;
+                margin-bottom: 6px;
+            }
+            .rid-gate-input-wrap {
+                position: relative;
+            }
+            .rid-gate-input {
+                width: 100%;
+                padding: 13px 14px;
+                font-size: 14px;
+                font-weight: 600;
+                color: #334155;
+                background: #f8fafc;
+                border: 2px solid #e2e8f0;
+                border-radius: 16px;
+                outline: none;
+                transition: all 0.2s ease;
+            }
+            .rid-gate-input:focus {
+                border-color: #ec4899;
+                background: #ffffff;
+                box-shadow: 0 0 0 4px rgba(236, 72, 153, 0.15);
+            }
+            .rid-gate-eye {
+                position: absolute;
+                right: 12px;
+                top: 50%;
+                transform: translateY(-50%);
+                background: transparent;
+                border: none;
+                color: #94a3b8;
+                cursor: pointer;
+                padding: 4px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .rid-gate-eye:hover { color: #ec4899; }
+            .rid-gate-remember {
+                display: inline-flex;
+                align-items: center;
+                gap: 8px;
+                cursor: pointer;
+                font-size: 12px;
+                font-weight: 700;
+                color: #64748b;
+                margin-bottom: 14px;
+                user-select: none;
+            }
+            .rid-gate-remember input {
+                width: 16px;
+                height: 16px;
+                accent-color: #ec4899;
+                cursor: pointer;
+            }
+            .rid-gate-error {
+                display: none;
+                background: #fff1f2;
+                border: 2px solid #fecdd3;
+                color: #e11d48;
+                font-size: 12px;
+                font-weight: 700;
+                padding: 10px 12px;
+                border-radius: 14px;
+                margin-bottom: 14px;
+                line-height: 1.4;
+            }
+            .rid-gate-error.show { display: block; }
+            .rid-gate-btn {
+                width: 100%;
+                padding: 13px 16px;
+                border: none;
+                border-radius: 16px;
+                background: #ec4899;
+                color: #ffffff;
+                font-size: 15px;
+                font-weight: 800;
+                cursor: pointer;
+                box-shadow: 0 6px 0 #be185d;
+                transition: transform 0.1s ease, box-shadow 0.1s ease;
+            }
+            .rid-gate-btn:active:not(:disabled) {
+                transform: translateY(5px);
+                box-shadow: 0 1px 0 #be185d;
+            }
+            .rid-gate-btn:disabled {
+                background: #94a3b8;
+                box-shadow: 0 6px 0 #64748b;
+                cursor: not-allowed;
+            }
+            .rid-gate-footer {
+                margin-top: 20px;
+                padding-top: 14px;
+                border-top: 1px solid #f1f5f9;
+                text-align: center;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+            .rid-gate-home-link {
+                color: #6366f1;
+                font-size: 12px;
+                font-weight: 800;
+                text-decoration: none;
+            }
+            .rid-gate-home-link:hover { text-decoration: underline; }
+            .rid-gate-org {
+                font-size: 11px;
+                font-weight: 700;
+                color: #94a3b8;
+                margin: 0;
+            }
+            @keyframes ridGateShake {
+                0%, 100% { transform: translateX(0); }
+                25% { transform: translateX(-6px); }
+                75% { transform: translateX(6px); }
+            }
+            .rid-gate-shake { animation: ridGateShake 0.3s ease-in-out; }
+        `;
+        (document.head || document.documentElement).appendChild(style);
+    }
+
+    function renderAuthGateOverlay(reasonMsg) {
+        if (typeof document === 'undefined' || !document.body) return;
+        let overlay = document.getElementById('ridAuthGateOverlay');
+        if (!overlay) {
+            overlay = document.createElement('div');
+            overlay.id = 'ridAuthGateOverlay';
+            overlay.innerHTML = `
+                <div id="ridAuthGateCard" class="rid-gate-card">
+                    <div class="rid-gate-header">
+                        <div class="rid-gate-icon">
+                            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="11" width="18" height="11" rx="3" ry="3"></rect>
+                                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                            </svg>
+                        </div>
+                        <span class="rid-gate-badge">ต้องเข้าสู่ระบบก่อนเท่านั้น</span>
+                        <h2 class="rid-gate-title">กรุณาเข้าสู่ระบบก่อนใช้งาน</h2>
+                        <p id="ridGateSubMsg" class="rid-gate-sub"></p>
+                    </div>
+                    <form id="ridAuthGateForm">
+                        <div class="rid-gate-field">
+                            <label class="rid-gate-label" for="ridGateUsername">ชื่อผู้ใช้งาน (Username)</label>
+                            <input type="text" id="ridGateUsername" class="rid-gate-input" required autocomplete="username" placeholder="กรอกชื่อผู้ใช้งาน">
+                        </div>
+                        <div class="rid-gate-field">
+                            <label class="rid-gate-label" for="ridGatePassword">รหัสผ่าน (Password)</label>
+                            <div class="rid-gate-input-wrap">
+                                <input type="password" id="ridGatePassword" class="rid-gate-input" style="padding-right:44px;" required autocomplete="current-password" placeholder="กรอกรหัสผ่าน">
+                                <button type="button" id="ridGateTogglePwd" class="rid-gate-eye" aria-label="แสดง/ซ่อนรหัสผ่าน">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                        <circle cx="12" cy="12" r="3"></circle>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                        <label class="rid-gate-remember">
+                            <input type="checkbox" id="ridGateRemember" checked>
+                            <span>จดจำการเข้าสู่ระบบในเครื่องนี้</span>
+                        </label>
+                        <div id="ridGateError" class="rid-gate-error"></div>
+                        <button type="submit" id="ridGateSubmitBtn" class="rid-gate-btn">เข้าสู่ระบบและเปิดหน้านี้</button>
+                    </form>
+                    <div class="rid-gate-footer">
+                        <a href="index.html" class="rid-gate-home-link">← กลับไปหน้าหลัก (หน้าล็อกอินหลัก)</a>
+                        <p class="rid-gate-org">ฝ่ายติดตามและพยากรณ์สถานการณ์น้ำ กรมชลประทาน</p>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(overlay);
+
+            const toggleBtn = document.getElementById('ridGateTogglePwd');
+            const pwdInput = document.getElementById('ridGatePassword');
+            if (toggleBtn && pwdInput) {
+                toggleBtn.addEventListener('click', () => {
+                    pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
+                });
+            }
+
+            const form = document.getElementById('ridAuthGateForm');
+            if (form) {
+                form.addEventListener('submit', async (ev) => {
+                    ev.preventDefault();
+                    const username = (document.getElementById('ridGateUsername').value || '').trim();
+                    const password = document.getElementById('ridGatePassword').value || '';
+                    const remember = document.getElementById('ridGateRemember').checked;
+                    const errBox = document.getElementById('ridGateError');
+                    const card = document.getElementById('ridAuthGateCard');
+                    const submitBtn = document.getElementById('ridGateSubmitBtn');
+
+                    errBox.classList.remove('show');
+                    errBox.textContent = '';
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'กำลังตรวจสอบ...';
+
+                    try {
+                        const fetchFn = origFetch || window.fetch.bind(window);
+                        const res = await fetchFn(`${AUTH_API_BASE}/api/login`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                            body: JSON.stringify({ username, password })
+                        });
+                        const ct = res.headers.get('content-type') || '';
+                        let data = null;
+                        if (ct.includes('application/json')) {
+                            data = await res.json();
+                        }
+                        if (res.ok && data && data.success && data.token) {
+                            const profile = data.profile || {};
+                            const sessionObj = {
+                                authenticated: true,
+                                token: data.token,
+                                username: profile.username || username,
+                                fullName: profile.fullName || username,
+                                role: profile.role || 'กรรมการ',
+                                allowedBasins: Array.isArray(profile.allowedBasins) ? profile.allowedBasins : ['ALL'],
+                                committeeBasins: Array.isArray(profile.committeeBasins) ? profile.committeeBasins : [],
+                                loginAt: new Date().toISOString()
+                            };
+                            clearStoredAuthSession();
+                            if (remember) {
+                                localStorage.setItem(AUTH_KEY, JSON.stringify(sessionObj));
+                            } else {
+                                sessionStorage.setItem(AUTH_KEY, JSON.stringify(sessionObj));
+                            }
+                            window.location.reload();
+                            return;
+                        }
+                        const msg = (data && data.message) ? data.message : 'ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง กรุณาลองอีกครั้ง';
+                        errBox.textContent = msg;
+                        errBox.classList.add('show');
+                        if (card) {
+                            card.classList.remove('rid-gate-shake');
+                            void card.offsetWidth;
+                            card.classList.add('rid-gate-shake');
+                        }
+                    } catch (err) {
+                        errBox.textContent = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อเข้าสู่ระบบได้ กรุณาลองใหม่อีกครั้ง';
+                        errBox.classList.add('show');
+                    } finally {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'เข้าสู่ระบบและเปิดหน้านี้';
+                    }
+                });
+            }
+        }
+
+        const subEl = document.getElementById('ridGateSubMsg');
+        if (subEl) {
+            subEl.textContent = reasonMsg || 'เฉพาะคณะกรรมการและผู้ได้รับอนุญาตเท่านั้น กรุณาเข้าสู่ระบบด้วยบัญชีของคุณก่อนเข้าใช้งานหน้านี้';
+        }
+        const userInp = document.getElementById('ridGateUsername');
+        if (userInp) {
+            setTimeout(() => { try { userInp.focus(); } catch (e) {} }, 50);
+        }
+    }
+
+    function activateAuthGate(reasonMsg) {
+        if (typeof document === 'undefined') return;
+        injectAuthGateStyles();
+        document.documentElement.classList.add('rid-auth-locked');
+        if (document.body) {
+            renderAuthGateOverlay(reasonMsg);
+        } else {
+            document.addEventListener('DOMContentLoaded', () => renderAuthGateOverlay(reasonMsg), { once: true });
+        }
+    }
+
+    window.requireAppAuthLogin = activateAuthGate;
+
     // แนบ Authorization Bearer Token และชื่อจริงผู้ตรวจสอบ (fullName) อัตโนมัติในทุกคำขอไปที่ /api/
-    if (typeof window.fetch === 'function' && !window.__ridAuthFetchWrapped) {
+    // และบล็อกการเรียก API ของหน้าย่อยทั้งหมดหากยังไม่ได้เข้าสู่ระบบ
+    if (origFetch && !window.__ridAuthFetchWrapped) {
         window.__ridAuthFetchWrapped = true;
-        const origFetch = window.fetch.bind(window);
         window.fetch = function (input, init) {
             try {
                 const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+                const isAuthEndpoint = urlStr.includes('/api/login') || urlStr.includes('/api/me');
                 const isAppApi = urlStr.startsWith('/api/') ||
                     urlStr.includes('/api/inspection') ||
                     urlStr.includes('/api/calibration') ||
@@ -167,6 +558,17 @@ if (typeof window !== 'undefined') {
                     urlStr.includes('/api/me');
                 if (isAppApi) {
                     const session = window.getCurrentAuthUser();
+                    if (!isAuthEndpoint && !isValidAuthSession(session)) {
+                        activateAuthGate('กรุณาเข้าสู่ระบบก่อนใช้งานหน้านี้');
+                        return Promise.resolve(new Response(JSON.stringify({
+                            success: false,
+                            message: 'กรุณาเข้าสู่ระบบก่อนใช้งาน',
+                            code: 'UNAUTHORIZED'
+                        }), {
+                            status: 401,
+                            headers: { 'Content-Type': 'application/json' }
+                        }));
+                    }
                     if (session && session.authenticated) {
                         const nextInit = init ? { ...init } : {};
                         const headers = new Headers(nextInit.headers || (typeof input !== 'string' && input && input.headers ? input.headers : undefined));
@@ -190,8 +592,50 @@ if (typeof window !== 'undefined') {
         };
     }
 
+    const pathname = (window.location && window.location.pathname) ? window.location.pathname : '';
+    const isIndexPage = /(^|\/)index\.html$/i.test(pathname) || pathname === '/' || pathname === '';
+
     const user = window.getCurrentAuthUser();
-    if (!user || !user.authenticated) return;
+    if (!isValidAuthSession(user)) {
+        if (!isIndexPage) {
+            activateAuthGate('เฉพาะคณะกรรมการและผู้ได้รับอนุญาตเท่านั้น กรุณาเข้าสู่ระบบด้วยบัญชีของคุณก่อนเข้าใช้งานหน้านี้');
+        }
+        return;
+    }
+
+    // ตรวจสอบ Session กับเซิร์ฟเวอร์แบบเบื้องหลัง (หาก Token หมดอายุ/ถูกระงับ จะล็อกหน้าและให้ล็อกอินใหม่ทันที)
+    if (!isIndexPage && origFetch) {
+        origFetch(`${AUTH_API_BASE}/api/me`, {
+            headers: { 'Authorization': `Bearer ${user.token}`, 'Accept': 'application/json' }
+        }).then(async (res) => {
+            if (res.status === 401) {
+                clearStoredAuthSession();
+                activateAuthGate('Session หมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
+                return;
+            }
+            const ct = res.headers.get('content-type') || '';
+            if (res.ok && ct.includes('application/json')) {
+                const meData = await res.json();
+                if (meData && meData.success && meData.profile) {
+                    const storageObj = localStorage.getItem(AUTH_KEY)
+                        ? localStorage
+                        : (sessionStorage.getItem(AUTH_KEY) ? sessionStorage : null);
+                    if (storageObj) {
+                        const updated = {
+                            ...user,
+                            username: meData.profile.username,
+                            fullName: meData.profile.fullName,
+                            role: meData.profile.role,
+                            allowedBasins: Array.isArray(meData.profile.allowedBasins) ? meData.profile.allowedBasins : [],
+                            committeeBasins: Array.isArray(meData.profile.committeeBasins) ? meData.profile.committeeBasins : []
+                        };
+                        storageObj.setItem(AUTH_KEY, JSON.stringify(updated));
+                    }
+                }
+            }
+        }).catch(() => {});
+    }
+
     if (user.role === 'แอดมิน') return;
 
     const allowed = Array.isArray(user.allowedBasins) ? user.allowedBasins : [];

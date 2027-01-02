@@ -905,7 +905,8 @@ async function generateInspectionPDF(
             totalBasinStations = 0,
             maStationCount = 0,
             rawTerm = 'all',
-            contractYear = ''
+            contractYear = '',
+            usersList = []
         } = extraData;
 
         const doc = new PDFDocument({ size: 'A4', margin: 30, bufferPages: true, compress: true });
@@ -1107,6 +1108,38 @@ async function generateInspectionPDF(
             return String(y);
         };
 
+        // สร้างแผนที่ค้นหาสมาชิกสำหรับตรวจสอบสิทธิ์กรรมการตามลุ่มน้ำ (ถ้าไม่ได้เป็นกรรมการในลุ่มนั้น แสดงเป็น "ตัวแทนกรรมการ" แทน)
+        const usersByUsername = new Map();
+        const usersByFullName = new Map();
+        (Array.isArray(usersList) ? usersList : []).forEach(u => {
+            if (!u) return;
+            const uname = String(u.username || '').trim().toLowerCase();
+            const fname = String(u.fullName || '').trim();
+            if (uname) usersByUsername.set(uname, u);
+            if (fname) usersByFullName.set(fname, u);
+        });
+
+        const resolveEffectiveRoleForBasin = (username, fullName, savedRole, targetBasin) => {
+            const unameKey = String(username || '').trim().toLowerCase();
+            const fnameKey = String(fullName || '').trim();
+            const matchedUser = (unameKey && usersByUsername.get(unameKey)) || (fnameKey && usersByFullName.get(fnameKey)) || null;
+            if (matchedUser) {
+                if (matchedUser.role === 'ตัวแทนกรรมการ') return 'ตัวแทนกรรมการ';
+                if (matchedUser.role === 'แอดมิน' || matchedUser.role === 'กรรมการ') {
+                    const cBasins = Array.isArray(matchedUser.committeeBasins) ? matchedUser.committeeBasins : [];
+                    if (cBasins.includes('ALL')) return 'กรรมการ';
+                    const targetKey = normalizeBasinKey(targetBasin);
+                    if (targetKey && cBasins.some(b => normalizeBasinKey(b) === targetKey)) {
+                        return 'กรรมการ';
+                    }
+                    return 'ตัวแทนกรรมการ';
+                }
+            }
+            const cleanSaved = String(savedRole || '').trim();
+            if (cleanSaved === 'แอดมิน') return 'ตัวแทนกรรมการ';
+            return cleanSaved;
+        };
+
         // เตรียมข้อมูลวิเคราะห์แต่ละสถานีไว้ล่วงหน้า (จับคู่ตาม ปี >> งวด >> ลุ่ม >> สถานี เป็นลำดับแรก)
         const matchedCalibIds = new Set();
         const stationBundle = inspections.map((item) => {
@@ -1134,6 +1167,7 @@ async function generateInspectionPDF(
 
             const matrix = evaluateStationMatrix(item, equipDoc, torDoc);
             const stName = lookupStationName(item.id_name, item.code || basin) || item.name_id || item.id_name || '-';
+            const stBasin = item.code || item.basin || basinLabel;
 
             // ชื่อผู้ตรวจสอบสถานี = คนทำไฟล์ mam_equipment.html | ชื่อผู้สอบเทียบ = คนทำไฟล์ tor_inspection.html
             const equipInspectorName = String(
@@ -1141,26 +1175,43 @@ async function generateInspectionPDF(
                 item.equip_inspector_name ||
                 ''
             ).trim();
-            const equipInspectorRole = String(
+            const equipInspectorUsername = String(
+                (equipDoc && equipDoc.inspector_username) ||
+                item.equip_inspector_username ||
+                ''
+            ).trim();
+            const rawEquipInspectorRole = String(
                 (equipDoc && equipDoc.inspector_role) ||
                 item.equip_inspector_role ||
                 ''
             ).trim();
+            const equipInspectorRole = resolveEffectiveRoleForBasin(equipInspectorUsername, equipInspectorName, rawEquipInspectorRole, stBasin);
+
             const torInspectorName = String(
                 (torDoc && torDoc.inspector_name) ||
                 item.tor_inspector_name ||
                 ''
             ).trim();
-            const torInspectorRole = String(
+            const torInspectorUsername = String(
+                (torDoc && torDoc.inspector_username) ||
+                item.tor_inspector_username ||
+                ''
+            ).trim();
+            const rawTorInspectorRole = String(
                 (torDoc && torDoc.inspector_role) ||
                 item.tor_inspector_role ||
                 ''
             ).trim();
+            const torInspectorRole = resolveEffectiveRoleForBasin(torInspectorUsername, torInspectorName, rawTorInspectorRole, stBasin);
 
             const inspectorName = equipInspectorName || torInspectorName || String(item.inspector_name || '').trim();
-            const inspectorRole = equipInspectorName
+            const inspectorUsername = equipInspectorName
+                ? (equipInspectorUsername || String(item.inspector_username || '').trim())
+                : (torInspectorUsername || String(item.inspector_username || '').trim());
+            const rawInspectorRole = equipInspectorName
                 ? (equipInspectorRole || String(item.inspector_role || '').trim())
                 : (torInspectorRole || String(item.inspector_role || '').trim());
+            const inspectorRole = resolveEffectiveRoleForBasin(inspectorUsername, inspectorName, rawInspectorRole, stBasin);
             const calibratorName = torInspectorName || String((calibDoc && calibDoc.inspector_name) || '').trim();
 
             const brokenEquipText = buildBrokenEquipmentList(item, equipDoc, matrix, equipmentMap);
@@ -1173,7 +1224,7 @@ async function generateInspectionPDF(
                 itemPNum: itemPNum || '1',
                 stCode: item.id_name || '-',
                 stName,
-                stBasin: item.code || item.basin || basinLabel,
+                stBasin,
                 equipDoc,
                 torDoc,
                 calibDoc,
