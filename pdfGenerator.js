@@ -915,7 +915,15 @@ async function generateInspectionPDF(
         const sarabunRegular = path.join(__dirname, 'fonts', 'Sarabun-Regular.ttf');
         const sarabunBold = path.join(__dirname, 'fonts', 'Sarabun-Bold.ttf');
 
-        const encodedFilename = encodeURIComponent(`Report_${basin}_${term}.pdf`);
+        const formatOfficialBasinName = (b) => {
+            const clean = String(b || '').trim();
+            if (!clean || clean === '-' || clean.toLowerCase() === 'all') return clean;
+            if (clean === 'โขงอีสาน') return 'โขงตะวันออกเฉียงเหนือ';
+            return clean;
+        };
+
+        const displayBasinForFile = (!basin || String(basin).toLowerCase() === 'all') ? 'ทั้งหมด' : formatOfficialBasinName(basin);
+        const encodedFilename = encodeURIComponent(`Report_${displayBasinForFile}_${term}.pdf`);
         // เก็บ PDF buffer ให้ครบสมบูรณ์ก่อนส่งพร้อม Content-Length เพื่อป้องกันไฟล์ขาดกลางทาง (198MB/เปิดไม่ได้) บนเบราว์เซอร์
         const pdfChunks = [];
         const pdfFinishedPromise = new Promise((resolve, reject) => {
@@ -1082,7 +1090,7 @@ async function generateInspectionPDF(
         const currentPageIndex = () => doc.bufferedPageRange().count - 1;
         const tocEntries = [];
 
-        const basinLabel = (!basin || String(basin).toLowerCase() === 'all') ? 'ทั้งหมด' : basin;
+        const basinLabel = (!basin || String(basin).toLowerCase() === 'all') ? 'ทั้งหมด' : formatOfficialBasinName(basin);
         const termDisplay = (!term || String(term).toLowerCase() === 'all') ? 'ทั้งหมด' : term;
         const reportDateStr = getThaiDate(inspections.length > 0 ? (inspections[0].timestamp || inspections[0].createdAt || new Date()) : new Date());
 
@@ -1167,7 +1175,7 @@ async function generateInspectionPDF(
 
             const matrix = evaluateStationMatrix(item, equipDoc, torDoc);
             const stName = lookupStationName(item.id_name, item.code || basin) || item.name_id || item.id_name || '-';
-            const stBasin = item.code || item.basin || basinLabel;
+            const stBasin = formatOfficialBasinName(item.code || item.basin || basinLabel);
 
             // ชื่อผู้ตรวจสอบสถานี = คนทำไฟล์ mam_equipment.html | ชื่อผู้สอบเทียบ = คนทำไฟล์ tor_inspection.html
             const equipInspectorName = String(
@@ -1699,9 +1707,9 @@ async function generateInspectionPDF(
             const stFlags = matrix.sensorFlags || getStationSensorFlags(stCode);
             const stTypeShort = stFlags.type === 'NONE' ? 'สถานีพิเศษ' : stFlags.type;
             doc.font('ThaiBold').fontSize(9).fillColor('#0f172a');
-            doc.text(safeText(`รหัสสถานี: ${stCode} (${stTypeShort})`), 38, yPos + 5, { width: 155, height: 13, ellipsis: true });
-            doc.text(safeText(`ชื่อสถานี: ${String(stName).substring(0, 32)}`), 195, yPos + 5, { width: 205, height: 13, ellipsis: true });
-            doc.text(safeText(`กลุ่มลุ่มน้ำ: ${stBasin}`), 405, yPos + 5, { width: 155, height: 13, ellipsis: true });
+            doc.text(safeText(`รหัสสถานี: ${stCode} (${stTypeShort})`), 38, yPos + 5, { width: 138, height: 13, ellipsis: true });
+            doc.text(safeText(`ชื่อสถานี: ${String(stName).substring(0, 32)}`), 178, yPos + 5, { width: 192, height: 13, ellipsis: true });
+            doc.text(safeText(`กลุ่มลุ่มน้ำ: ${stBasin}`), 372, yPos + 5, { width: 188, height: 13, ellipsis: true });
 
             doc.font('ThaiRegular').fontSize(8).fillColor('#334155');
             const fmtCoord = (v) => {

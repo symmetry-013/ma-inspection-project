@@ -594,7 +594,8 @@
                     throw new Error('โครงสร้างไฟล์ PDF เสียหาย กรุณาลองสร้างรายงานใหม่อีกครั้ง');
                 }
 
-                const safeName = `Report_${basin}_${term}${year !== 'all' ? '_' + year : ''}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
+                const pdfBasinDisplay = basin === 'โขงอีสาน' ? 'โขงตะวันออกเฉียงเหนือ' : basin;
+                const safeName = `Report_${pdfBasinDisplay}_${term}${year !== 'all' ? '_' + year : ''}.pdf`.replace(/[\\/:*?"<>|]/g, '_');
                 const blobUrl = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = blobUrl;
